@@ -1,0 +1,176 @@
+{
+  // XfyQQ-bot 配置模板。复制为 config.json 后编辑。
+  // 模型凭据按优先级解析：model.apiKey → 环境变量 DEEPSEEK_API_KEY。
+  "qq": {
+    // 协议后端：onebot（默认，NapCat/NapCat 兼容的 OneBot v11）或 official（QQ 开放平台官方机器人）
+    // 保持 onebot 不动即可与旧配置完全兼容。
+    "provider": "onebot",
+    // natcat shell 的 OneBot v11 WebSocket 反向/正向地址（正向 WS：桥接作为客户端连接）
+    "wsUrl": "ws://127.0.0.1:3001",
+    // OneBot v11 HTTP API 地址（发送消息等主动调用走这里；留空则全部走 WS action）
+    "httpUrl": "http://127.0.0.1:3000",
+    // OneBot accessToken，未配置留空
+    "accessToken": "",
+    // QQ 官方机器人（provider=official 时使用）。默认全部走 WebSocket 网关，无需公网回调地址。
+    // 实现说明见 README.md「QQ 官方机器人」一节；OpenID 取代 QQ 号/群号。
+    "official": {
+      "appId": "",
+      // 建议留空并设置环境变量 QQ_BOT_CLIENT_SECRET，不要写进控制台可见的配置
+      "clientSecret": "",
+      "clientSecretEnv": "QQ_BOT_CLIENT_SECRET",
+      "apiBase": "https://api.bot.qq.com",
+      // GROUP_AND_C2C_EVENT = 1 << 25；群全量消息与单聊事件都由这个 intent 覆盖
+      "intents": 33554432,
+      // 被动回复窗口用尽后是否改发主动消息（需要平台开通主动消息权限）
+      "allowActiveMessages": true,
+      // 每条用户消息最多被动回复次数；群主/管理员身份的机器人可把群聊上限调到 50
+      "passiveGroupLimit": 5,
+      "passiveC2cLimit": 4
+    }
+  },
+  "model": {
+    // DeepSeek 官方端点；任何 OpenAI 兼容端点均可（自定义端点示例见下方注释）
+    "baseUrl": "https://api.deepseek.com",
+    // 内置目录：deepseek-flash / deepseek-v4-pro；
+    // 自定义端点时 provider 随便起名，baseUrl 给完整的 /v1 路径即可
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    // 直接写死 key（不推荐）；留空则读环境变量 DEEPSEEK_API_KEY
+    // 自定义端点示例（LongCat）：
+    //   "provider": "longcat",
+    //   "model": "LongCat-2.5-Preview",
+    //   "baseUrl": "https://api.longcat.chat/openai/v1",
+    //   "apiKey": "ak_...",
+    "apiKey": "",
+    // pi thinking level：off / minimal / low / medium / high（模型不支持时自动钳制）
+    "thinkingLevel": "off",
+    // 每次回复的最大输出 token
+    "maxTokens": 2048
+  },
+  "persona": {
+    // 系统提示词；也支持指向文件（相对桥接目录），文件内容会覆盖内联值
+    "systemPrompt": "",
+    "systemPromptFile": "roles/default.md"
+  },
+  "memory": {
+    "enabled": true,
+    // 记忆池容量上限（FIFO 淘汰最旧）
+    "maxRecords": 300,
+    // 每次检索最多注入几条
+    "maxResults": 5,
+    // 写入侧：每轮对话自动记录用户提问（scope=utterance），与偏好分区隔离
+    "autoCaptureUtterance": true
+  },
+  "media": {
+    // 图片处理开关：true = 下载图片转 base64 发给模型（需模型支持视觉）；
+    // false = 完全不下载/不落盘/不发送（模型不支持视觉时设 false：
+    //        省流量/磁盘/请求体积，同时隐藏 qq_get_message_images 工具）
+    "images": true
+  },
+  "socialV2": {
+    // 二代仿真（AI 自主收发/唤醒/潜水/巡逻/群友记忆）
+    "enabled": true,
+    // "v2" = 命中唤醒触发器的消息只走唤醒 prompt 路径（自主收发）；
+    // 其他值 = v2 状态照常记录，但群聊响应仍走 @ 判定的常规链路
+    "mode": "v2",
+    // 唤醒合并窗口 ms：触发后等多久再唤醒（期间多条消息合并为一次）
+    // 3000 = 3 秒（原 8000 会让每条触发消息多等 5 秒才响应）
+    "batchWindowMs": 3000,
+    // 巡逻间隔 ms（自排 min~max）
+    "proactiveMinMs": 1800000,
+    "proactiveMaxMs": 5400000,
+    // 睡眠时长硬限制 ms：模型/控制台请求的睡眠时长会被夹到 [min, max]
+    // （与内置的 4 小时上限叠加，取更严者）
+    "sleepMinMs": 60000,
+    "sleepMaxMs": 7200000,
+    // 过期闲聊归档阈值 ms：超过这个时间的普通闲聊不再投喂（显式请求永不归档）
+    "staleChatMs": 1800000,
+    // 短时跟随窗口 ms：我上次发言（且是提问）后多久内算「接我的话」
+    "followUpWindowMs": 300000,
+    "limits": {
+      "maxSendPerMinute": 8,
+      "maxSendPerHour": 60,
+      // 唤醒限频分四档，互不挤占（见 README「唤醒限频（分四档）」）
+      // 显式请求（@我/私聊/戳一戳）——不会被常规额度卡住
+      "maxDirectWakePerMinute": 6,
+      "maxDirectWakePerHour": 120,
+      // 短时跟随（我问过话、对方接话）
+      "maxFollowUpWakePerMinute": 3,
+      "maxFollowUpWakePerHour": 60,
+      // 常规触发器（提到名字/向我提问/关键词/指定人/任意消息）
+      "maxWakePerMinute": 1,
+      "maxWakePerHour": 12,
+      // AI 自己的定时器（巡逻/回复检查/睡眠到点/手动）
+      "maxProactiveWakePerMinute": 1,
+      "maxProactiveWakePerHour": 20,
+      "burstMaxMessages": 8,
+      "proactiveBaseProbability": 0.3,
+      "noActionResetThreshold": 3
+    }
+  },
+  "socialV1": {
+    // 一代仿真（四相状态机：观望/活跃/试探/退场，选择性参与，[SILENT] 潜水）
+    "enabled": true,
+    // "v1" = 群聊响应由状态机接管（观望期概率触发、活跃期选择性沉默）；
+    // 其他值 = 状态照记，群聊响应走 @ 常规链路（可灰度）
+    "mode": "v1",
+    "limits": {
+      "triggerProbability": 0.1,
+      "skipProbability": 0.15,
+      "contextWindow": 20,
+      "idleWindowMs": 360000,
+      "idleRetryProbability": 0.25,
+      "maxReplyChars": 500,
+      "mustReplyKeywords": ["deepseek", "ai", "人工智能", "机器人"]
+    }
+  },
+  "allow": {
+    // QQ 号 / 群号白名单；留空数组且 allowAllWhenEmpty=true 时放行全部
+    "private": [],
+    "groups": [],
+    "allowAllWhenEmpty": false
+  },
+  "deny": {
+    // 黑名单，优先于白名单
+    "private": [],
+    "groups": []
+  },
+  "admin": {
+    // 系统指令管理员：/stats（Token 用量）、/zt（服务器状态）、/op /deop（增删管理员）仅管理员可用；
+    // /sid 可查看当前会话 ID（未加入白名单的会话也会回复）。
+    // sessions：可选，会话 key（群 g群号 / 私聊 pQQ号）放行管理指令，仅供手动配置，/op /deop 不会写入
+    // users：QQ 号或 OpenID（在任意会话生效），/op /deop 增删的就是这个列表
+    // 会话内 /op <QQ号或OpenID> / /deop <QQ号或OpenID> 动态增删用户管理员（写回本文件 admin.users 并立即生效）；
+    // 必须带参数，只支持用户 QQ 号/OpenID，不支持群/会话。
+    // 两个列表都为空时，白名单私聊发送 /op <自己的QQ号或OpenID> 可认领首个管理员。
+    "sessions": [],
+    "users": []
+  },
+  "tools": {
+    // 是否给 agent 挂载 QQ 动作工具（qq_send_message 等，经 MCP stdio）
+    "enabled": true,
+    // 工具执行前的 QQ 侧发送白名单；空数组 = 只允许回复当前会话
+    "sendWhitelist": []
+  },
+  "sendDelayMs": 800,
+  "ackMessage": "",
+  "maxTurnSeconds": 300,
+  "history": {
+    // 单会话 transcript 最大消息条数，超出时触发裁剪
+    "maxMessages": 120,
+    // 裁剪方式：true = 把最旧区段压缩成一条摘要（推荐，AI 能接续早期话题）；
+    // false = 硬丢最旧（省一次模型调用，但会失忆）
+    "summarize": true
+  },
+  // 内部 HTTP（QQ 工具回调 + Web 控制台）监听；0 = 随机端口
+  // 默认仅监听 127.0.0.1；需要局域网访问时显式改为 "0.0.0.0"。
+  // 控制面校验 Host/Origin（拒绝任意域名，缓解 DNS rebinding）；绑定 0.0.0.0 时请仅在可信局域网使用，勿映射公网。
+  "internalPort": 3210,
+  "internalHost": "127.0.0.1",
+  // 可选的控制台访问令牌：非空时控制台 API 需要 x-console-token 头（或 URL ?token=...）。
+  // 通过 http://<地址>:3210/?token=<令牌> 打开控制台即可，页面会自动附带该令牌。
+  "consoleToken": "",
+  // 内部 HTTP 令牌：仅供本机 MCP 工具回调自动使用（自动生成，无需配置）。
+  // 控制台页面本身不需要任何令牌——局域网内直接打开即可（配置 consoleToken 时除外）。
+  "internalToken": ""
+}

@@ -1701,7 +1701,8 @@ export class Bridge {
     );
     parts.push('【收尾流程】记住：你输出的任何文字都会被直接发进群里。决定不参与时，一个字都不要输出，'
       + '直接用 qq_set_wake_config 潜水（或 qq_mark_read 确认已读）安静收尾；'
-      + '不要输出「我撤了」「群里没聊我的」这类解释、旁白或收尾话，也不要写「（没人接话，安静收尾。）」这种舞台说明或「已经回了、设置好了」的执行汇报。'
+      + '不要输出「我撤了」「群里没聊我的」这类解释、旁白或收尾话，也不要写「（没人接话，安静收尾。）」这种舞台说明或「已经回了、设置好了」的执行汇报，'
+      + '更不要在发完回复后输出「已经回好了：……」这类事后总结（用发送工具发完就直接安静结束，不再输出任何文字）。'
       + '回应后按系统中的等待与收尾规则观察；不要抢半句。');
     if (this._qqProvider() === 'official') {
       parts.push('（QQ 官方接口提示：每条用户消息的被动回复有有效期与次数上限，尽量一次说清；超出后桥接会尝试改用主动消息，主动消息受平台频率与权限限制。没有官方群历史接口，群历史/群成员工具返回的是本地已知信息。）');
@@ -2789,12 +2790,67 @@ export class Bridge {
     return path.isAbsolute(file) ? file : path.join(this.rootDir, file);
   }
 
+  _personaFileRel(filePath = this._personaFilePath()) {
+    const abs = path.resolve(filePath);
+    const rel = path.relative(this.rootDir, abs);
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : abs;
+  }
+
+  /** 仅用 stat 构造列表项（不读文件内容，避免列表接口重复读盘）。 */
+  _personaInfo(filePath, activePath) {
+    let stat = null;
+    try { stat = fs.statSync(filePath); } catch { /* 文件不存在 */ }
+    if (!stat?.isFile()) return null;
+    return {
+      file: this._personaFileRel(filePath),
+      active: path.resolve(filePath) === path.resolve(activePath),
+      size: stat.size,
+      updatedAt: stat.mtimeMs,
+    };
+  }
+
+  /** 列出 roles/ 下全部人格文件（含当前生效但位于 roles/ 外的文件），供控制台切换。 */
+  _listPersonas() {
+    const activePath = this._personaFilePath();
+    const list = [];
+    const dir = path.join(this.rootDir, 'roles');
+    try {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (!ent.isFile() || !/\.md$/i.test(ent.name)) continue;
+        const info = this._personaInfo(path.join(dir, ent.name), activePath);
+        if (info) list.push(info);
+      }
+    } catch { /* roles 目录不存在时忽略 */ }
+    if (!list.some((p) => p.active)) {
+      const activeInfo = this._personaInfo(activePath, activePath);
+      if (activeInfo) list.unshift(activeInfo);
+    }
+    list.sort((a, b) => a.file.localeCompare(b.file, 'zh-CN'));
+    return list;
+  }
+
+  /** 解析待切换的人格文件：只允许 roles/ 目录下的单个 .md 文件，防路径穿越。 */
+  _resolvePersonaFile(input) {
+    let rel = String(input ?? '').trim().replace(/\\/g, '/');
+    if (!rel || rel.includes('\0') || path.posix.isAbsolute(rel)) return null;
+    rel = rel.replace(/^\.\//, '');
+    if (!rel.includes('/')) rel = `roles/${rel}`;
+    if (!/^roles\/[^/]+\.md$/i.test(rel)) return null;
+    const dir = path.resolve(this.rootDir, 'roles');
+    const full = path.resolve(this.rootDir, rel);
+    if (path.dirname(full) !== dir) return null;
+    let stat;
+    try { stat = fs.statSync(full); } catch { return null; }
+    if (!stat.isFile()) return null;
+    return { file: `roles/${path.basename(full)}`, path: full };
+  }
+
   _readPersonaFile() {
     const filePath = this._personaFilePath();
     try {
-      return { file: path.relative(ROOT, filePath), content: fs.readFileSync(filePath, 'utf8') };
+      return { file: this._personaFileRel(filePath), content: fs.readFileSync(filePath, 'utf8') };
     } catch (error) {
-      return { file: path.relative(ROOT, filePath), content: '', error: error?.message };
+      return { file: this._personaFileRel(filePath), content: '', error: error?.message };
     }
   }
 

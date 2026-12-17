@@ -138,7 +138,7 @@ await test('Bridge._writeWhitelist / 管理员写回保留注释并即时生效'
 });
 
 await test('路由表：API / Agent 路由按方法+路径查表分发', () => {
-  assert.equal(routeCount, 55);
+  assert.equal(routeCount, 57);
   assert.equal(typeof findRoute('GET', '/api/model'), 'function');
   assert.equal(typeof findRoute('POST', '/api/admin'), 'function');
   assert.equal(typeof findRoute('POST', '/agent/send'), 'function');
@@ -151,6 +151,7 @@ await test('出站策略模块：拦截沉默标记 / 退场话 / 过程旁白�
   assert.equal(guardOutboundText('[SILENT]').ok, false);
   assert.equal(guardOutboundText('我先撤了，你们聊').blocked, 'farewell');
   assert.equal(guardOutboundText('（没人接话，安静收尾。）').ok, false);
+  assert.equal(guardOutboundText('已经回好了：它自称是大肥鱼，一条住在 QQ 里的小鲸鱼。').blocked, 'narration');
   const guarded = guardOutboundText('正常回复 curl http://x --token=sk-secret-123456');
   assert.equal(guarded.ok, true);
   assert.ok(!guarded.text.includes('sk-secret-123456'));

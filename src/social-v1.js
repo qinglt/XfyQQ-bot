@@ -145,6 +145,11 @@ const NARRATION_META_RE = /(?:唤醒|未读|已读|回合|收尾|退场|观察(?
 const NARRATION_ACT_RE = /(?:已经?(?:回|回复|发送|设置|调(?:用)?|处理|确认|读|标记|记录)(?:了|好|完|过)?|先这样|就这样)/;
 // 一眼就是旁白的强句式（不依赖括号）。
 const NARRATION_STRONG_RE = /(?:(?:安静|直接|就此|先)(?:收尾|退场)|该(?:收尾|退场)了|结束回合|等待接话|继续观察|静默观察|先这样收尾|(?:没人|无人)接话[，,、\s]*(?:就)?(?:安静|直接)?(?:收尾|潜水|结束|散[了啦]?)|(?:收尾|退场)吧)/;
+// 工具动作后的执行汇报：「已经回好了：<摘要>」「已经回了：……」「回好了。」——
+// 模型发完消息后把结果转述一遍，不是聊天正文（私聊收尾时实际泄漏过）。
+const NARRATION_REPORT_RE = /^(?:(?:好的?|行|ok)[，,。\s]*)?(?:已经?|已)?(?:回好|回完|回复好|回复完|答复好|答复完|答好|答完|发好|发完)(?:了)?\s*[：:，,。]/i;
+const NARRATION_REPORT_PAST_RE = /^(?:(?:好的?|行|ok)[，,。\s]*)?(?:已经?|已)(?:回了|回复了|答复了|发了)\s*[：:]/i;
+const NARRATION_REPORT_END_RE = /^(?:(?:好的?|行|ok)[，,。\s]*)?(?:已经?|已)?(?:回好|回完|回复好|回复完|答复好|答复完|答好|答完|发好|发完|回了|回复了|答复了)了?[。.!！~～]*$/i;
 
 /**
  * 过程旁白判定：整条被括号包住的舞台说明，或无问号的短状态汇报。
@@ -161,6 +166,8 @@ export function isProcessNarration(text) {
   if (s.length > 80 || /[?？]/.test(s)) return false;
   const cleaned = s.replace(/已读不回/g, '');
   if (NARRATION_STRONG_RE.test(cleaned)) return true;
+  if (NARRATION_REPORT_RE.test(cleaned) || NARRATION_REPORT_PAST_RE.test(cleaned)
+    || NARRATION_REPORT_END_RE.test(cleaned)) return true;
   return NARRATION_META_RE.test(cleaned) && NARRATION_ACT_RE.test(cleaned);
 }
 

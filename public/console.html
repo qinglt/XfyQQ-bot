@@ -470,7 +470,9 @@ body.ready .boot-loading { display: none; }
   font-weight: 750;
   line-height: 1.1;
   letter-spacing: -.03em;
-  word-break: break-all;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--fg);
 }
 .metric .v.sm { font-size: 15px; font-weight: 650; }
@@ -766,7 +768,7 @@ pre.mem {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/><path d="M8 10h8M8 14h5"/></svg>
       </span>
       <div class="brand-text">
-        <b>Lism<span>QQ</span></b>
+        <b>Xfy<span>QQ</span></b>
         <small>Bridge Console</small>
       </div>
     </div>
@@ -808,7 +810,7 @@ pre.mem {
         <template x-for="v in ['v1','v2']" :key="v"><div class="row"><label><input type="checkbox" x-model="features[v].enabled"> <span x-text="v === 'v1' ? '一代启用' : '二代启用'"></span></label><select x-model="features[v].mode"><option value="off">记录状态（不接管消息）</option><option :value="v">接管消息</option></select></div></template>
         <button class="btn primary" @click="saveFeatures()">保存并生效</button><div class="notice" style="margin-top:12px" x-text="msg.features || '当前值来自服务器运行状态；关闭后不运行该代调度器。'"></div></div></div><div class="block"><header>核心指标 <span class="tag" x-text="tierLabel()"></span></header>
         <div class="metrics">
-          <div class="metric"><div class="k" x-text="status.provider === 'official' ? '机器人 ID' : '机器人 QQ'"></div><div class="v red" x-text="status.myQQId || '—'"></div></div>
+          <div class="metric"><div class="k" x-text="status.provider === 'official' ? '机器人 ID' : '机器人 QQ'"></div><div class="v red" :title="status.myQQId || ''" x-text="status.myQQId || '—'"></div></div>
           <div class="metric"><div class="k">活跃会话</div><div class="v" x-text="(status.sessions || []).length"></div></div>
           <div class="metric"><div class="k">记忆条数</div><div class="v" x-text="status.memory ? status.memory.count : '关闭'"></div></div>
           <div class="metric"><div class="k">Token 总量</div><div class="v blue" x-text="fmtTokens(totalTokens())"></div></div>
@@ -824,7 +826,7 @@ pre.mem {
             <dl class="kv">
               <dt>模型</dt><dd x-text="model.model || '—'"></dd>
               <dt>端点</dt><dd x-text="model.baseUrl || '—'"></dd>
-              <dt>Key</dt><dd x-text="model.hasApiKey ? '已配置' : '未配置'"></dd>
+              <dt>Key</dt><dd x-text="model.apiKeyMasked || (model.hasApiKey ? '已配置' : '未配置')"></dd>
               <dt>思考</dt><dd x-text="model.thinkingLevel || 'off'"></dd>
             </dl>
             <hr class="split" style="margin:12px 0">
@@ -987,6 +989,17 @@ pre.mem {
       <div class="block">
         <header>人设提示词 <span class="tag" x-text="personaFile || 'roles/default.md'"></span></header>
         <div class="body">
+          <div class="row" style="margin-bottom:10px">
+            <div class="fx" style="min-width:240px; max-width:420px">
+              <label class="f">切换人格（roles/ 下的 .md 文件）</label>
+              <select :value="personaFile" @change="switchPersona($event)" :disabled="switchingPersona">
+                <template x-for="p in personaList" :key="p.file">
+                  <option :value="p.file" :selected="p.file === personaFile" x-text="p.file"></option>
+                </template>
+              </select>
+            </div>
+            <div class="fx" style="flex:1"></div>
+          </div>
           <textarea class="editor" x-model="personaText" spellcheck="false" placeholder="在此编辑人设…"></textarea>
           <div class="row" style="margin-top:10px">
             <div class="fx"><span class="char-count" :class="{ over: personaText.length > 8000 }" x-text="personaText.length + ' 字'"></span></div>
@@ -994,7 +1007,7 @@ pre.mem {
             <div class="fx"><button class="btn primary" @click="savePersona()">保存并生效</button></div>
           </div>
           <div class="notice" x-show="msg.persona" x-text="msg.persona"></div>
-          <div class="notice blue">保存后立即热生效：已存在的会话会在下一条消息使用新人设（历史对话保留）。</div>
+          <div class="notice blue">保存后立即热生效：已存在的会话会在下一条消息使用新人设（历史对话保留）。切换人格会同时更新人格名称（用于唤醒与身份提示）；在 roles/ 下新增 .md 文件后点「重载」即可出现在列表里。</div>
         </div>
       </div>
     </section>
@@ -1443,7 +1456,7 @@ function app() {
     features: { v1: { enabled: false, mode: 'off' }, v2: { enabled: false, mode: 'off' } }, status: {}, model: {}, runtime: {}, usage: {}, series: {},
     apiPool: { rules: [], logs: [], editing: false, form: blankApiRule(), testResult: '', msg: '' },
     memoryRecords: [], memoryFilter: '',
-    personaText: '', personaFile: '',
+    personaText: '', personaFile: '', personaList: [], personaBaseline: '', switchingPersona: false,
     acl: { allowGroups: '', allowPrivate: '', denyGroups: '', denyPrivate: '', allowAllWhenEmpty: false },
     adminCfg: { users: '', sessions: [] },
     modelForm: { preset: '', model: '', baseUrl: '', apiKey: '', thinkingLevel: 'off', maxTokens: 2048, provider: 'deepseek' },
@@ -1571,8 +1584,13 @@ function app() {
       this.memoryRecords = r.records || [];
     },
     async loadPersona() {
-      const r = await this.api('/api/persona');
+      const [r, list] = await Promise.all([
+        this.api('/api/persona'),
+        this.api('/api/personas').catch(() => ({ personas: [] })),
+      ]);
       this.personaFile = r.file || ''; this.personaText = r.content || '';
+      this.personaBaseline = this.personaText;
+      this.personaList = list.personas || [];
     },
 
     // ── 会话 ──
@@ -1633,9 +1651,33 @@ function app() {
     async savePersona() {
       try {
         const r = await this.api('/api/persona', 'POST', { content: this.personaText });
+        if (r.ok) this.personaBaseline = this.personaText;
         this.msg.persona = r.ok ? (r.pendingSessions ? ('已保存，' + r.pendingSessions + ' 个会话待回合结束生效') : (r.note || '已保存并即时生效')) : ('失败：' + (r.error || ''));
         toast(r.ok ? (r.pendingSessions ? '人设已保存，等待当前回合结束生效' : '人设已生效') : '保存失败', !r.ok);
       } catch (e) { this.msg.persona = '失败：' + e.message; toast(e.message, true); }
+    },
+    async switchPersona(ev) {
+      const file = ev && ev.target ? ev.target.value : '';
+      const prev = this.personaFile;
+      if (this.switchingPersona) return;
+      if (!file || file === prev) return;
+      if (this.personaText !== this.personaBaseline && !confirm('当前编辑内容还没保存，切换人格会丢弃这些修改，确定继续吗？')) {
+        if (ev && ev.target) ev.target.value = prev;
+        return;
+      }
+      this.switchingPersona = true;
+      try {
+        const r = await this.api('/api/personas/switch', 'POST', { file });
+        this.msg.persona = r.note || ('已切换为「' + (r.name || file) + '」');
+        toast('已切换人格：' + (r.name || file));
+        await this.loadPersona();
+      } catch (e) {
+        this.msg.persona = '切换失败：' + e.message;
+        toast(e.message, true);
+        if (ev && ev.target) ev.target.value = prev;
+      } finally {
+        this.switchingPersona = false;
+      }
     },
 
     // ── 白名单 ──

@@ -202,17 +202,26 @@ test('isProcessNarration：过程旁白/执行汇报命中，正常聊天与括�
   assert.equal(isProcessNarration('（沉默观察中）'), true);
   assert.equal(isProcessNarration('已回复，等待接话。'), true);
   assert.equal(isProcessNarration('没人接话，安静收尾。'), true);
+  // 私聊收尾泄漏：发完后输出「已经回好了：<摘要>」
+  assert.equal(isProcessNarration('已经回好了：它自称是大肥鱼，一条住在 QQ 里的小鲸鱼，顺带还提了句前两天被晾着的事。'), true, '回好后的摘要汇报命中');
+  assert.equal(isProcessNarration('已经回好了。'), true, '简短回好汇报命中');
+  assert.equal(isProcessNarration('回好了：大肥鱼'), true);
+  assert.equal(isProcessNarration('已经回了：他问我在不在。'), true);
+  assert.equal(isProcessNarration('已经回复好了，等对方接话。'), true);
   // 正常聊天不误伤
   assert.equal(isProcessNarration('（笑）'), false, '括号语气不误伤');
   assert.equal(isProcessNarration('（认真脸）'), false);
   assert.equal(isProcessNarration('已读不回是吧'), false, '网络用语不误伤');
   assert.equal(isProcessNarration('我已经回复他了，他没接话'), false, '日常叙述不误伤');
+  assert.equal(isProcessNarration('已经回了家再说'), false, '「回家」不误伤');
+  assert.equal(isProcessNarration('发了工资请你吃饭'), false, '「发工资」不误伤');
   assert.equal(isProcessNarration('这电影收尾不错'), false);
   assert.equal(isProcessNarration('我设置好闹钟了'), false);
   assert.equal(isProcessNarration('今晚吃什么'), false);
   // 退场判定包含过程旁白，且不再受 24 字上限挡住长汇报
   assert.equal(isFarewellPhrase('（没人接话，安静收尾。）'), true);
   assert.equal(isFarewellPhrase('已经回了他两句，也设置了下次被 @ 唤醒，就先这样。'), true);
+  assert.equal(isFarewellPhrase('已经回好了：它自称是大肥鱼，一条住在 QQ 里的小鲸鱼。'), true);
 });
 
 process.exitCode = failed > 0 ? 1 : 0;

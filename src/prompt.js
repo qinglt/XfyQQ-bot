@@ -7,6 +7,27 @@ import { chatBehaviorRules } from './qq-chat-rules.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
+/** 从人设文本推断展示名：优先 frontmatter 的 name，其次首个 Markdown 标题（去掉“群友人设：”前缀），最后用文件名兜底。 */
+export function derivePersonaName(content, fallbackName = '') {
+  const text = String(content ?? '').replace(/^\uFEFF/, '');
+  const front = text.match(/^---\s*\r?\n([\s\S]*?)\r?\n---/);
+  if (front) {
+    const m = front[1].match(/^\s*name\s*[:：]\s*(.+?)\s*$/m);
+    if (m) {
+      const name = m[1].replace(/^['"]|['"]$/g, '').trim();
+      if (name) return name.slice(0, 40);
+    }
+  }
+  const heading = text.match(/^#\s+(.+?)\s*$/m);
+  if (heading) {
+    const raw = heading[1].trim();
+    const title = (raw.replace(/^.*?人设\s*[:：]\s*/, '').trim() || raw).trim();
+    if (title) return title.slice(0, 40);
+  }
+  const base = String(fallbackName ?? '').replace(/\.md$/i, '').trim();
+  return base || '未命名人格';
+}
+
 export function loadSystemPrompt(config, rootDir = ROOT) {
   const official = String(config.qq?.provider ?? 'onebot').toLowerCase() === 'official';
   return `${loadPersonaPrompt(config, rootDir)}\n\n${chatBehaviorRules({ official })}`;

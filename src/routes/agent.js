@@ -1,6 +1,6 @@
 // 内部 Agent 工具回调路由（/agent/*）：QQ 工具与模型回合交互，需要双请求头鉴权。
 import { readJsonBody } from '../http-utils.js';
-import { clampInt } from '../util.js';
+import { clampInt, sleep } from '../util.js';
 import { planBurst } from '../burst.js';
 
 export const agentRoutes = [

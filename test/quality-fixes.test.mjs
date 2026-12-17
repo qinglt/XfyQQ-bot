@@ -362,7 +362,8 @@ await test('带任何工具调用的正文与过程旁白绝不外发', async ()
   // 场景 2：即使模型单独输出旁白（无工具调用），出站闸门也要拦
   await bridge._maybeSendImmediateAnswer('g200', { text: '（没人接话，安静收尾。）', toolNames: [] });
   await bridge._maybeSendImmediateAnswer('g200', { text: '已经回了他，他也还没接话，就先这样收尾。', toolNames: [] });
-  assert.equal(sent.length, 0, '过程旁白应被出站闸门拦截');
+  await bridge._maybeSendImmediateAnswer('g200', { text: '已经回好了：它自称是大肥鱼，一条住在 QQ 里的小鲸鱼，顺带还提了句前两天被晾着的事。', toolNames: [] });
+  assert.equal(sent.length, 0, '过程旁白与回好后的摘要汇报应被出站闸门拦截');
   // 场景 3：正常回复照常外发
   await bridge._maybeSendImmediateAnswer('g200', { text: '这问题问得有点意思', toolNames: [] });
   assert.equal(sent.length, 1, '正常正文不受影响');

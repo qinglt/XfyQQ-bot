@@ -60,15 +60,16 @@ async function call(bridge, pathname, { method = 'GET', body } = {}) {
   return { status: response.status, data: await response.json().catch(() => ({})) };
 }
 
-await test('/api/model GET：只返回 hasApiKey，不暴露 key 片段', async () => {
+await test('/api/model GET：只返回脱敏 key（前缀 6 位 + … + 末 4 位），不暴露完整 key', async () => {
   const { bridge, tmp } = makeBridge();
   await bridge._startInternalHttp();
   const r = await call(bridge, '/api/model');
   assert.equal(r.status, 200);
   assert.equal(r.data.model.hasApiKey, true);
-  assert.equal(r.data.model.apiKeyMasked, undefined);
-  assert.ok(!JSON.stringify(r.data.model).includes('sk-test'), '不应出现 key 的任何片段');
-  assert.ok(!JSON.stringify(r.data.model).includes('6789'), '不应出现 key 的任何片段');
+  assert.equal(r.data.model.apiKeyMasked, 'sk-tes……6789');
+  const modelJson = JSON.stringify(r.data.model);
+  assert.ok(!modelJson.includes('sk-test'), '不应出现完整前缀/完整串');
+  assert.ok(!modelJson.includes('123456789'), '不应出现末 4 位之外的字符');
   assert.ok((r.data.builtins ?? []).includes('deepseek-flash'));
   bridge.internalServer.closeAllConnections?.();
   await new Promise((resolve) => bridge.internalServer.close(resolve));

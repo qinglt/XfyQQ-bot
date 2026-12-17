@@ -21,6 +21,7 @@ const tests = [
   'qq-tools-server.test.mjs',
   'mcp-session-binding.test.mjs',
   'persona-hotreload.test.mjs',
+  'persona-switch.test.mjs',
   'runtime-endpoint.test.mjs',
   'compaction.test.mjs',
   'repair.test.mjs',
@@ -31,6 +32,7 @@ const tests = [
   'system-commands.test.mjs',
   'hardening-fixes.test.mjs',
   'maintainability.test.mjs',
+  'agent-send-sleep.test.mjs',
 ];
 
 

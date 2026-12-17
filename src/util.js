@@ -6,3 +6,8 @@ export function clampInt(value, min, max, fallback = null) {
   if (!Number.isFinite(n)) return fallback !== null ? fallback : min;
   return Math.min(Math.max(n, min), max);
 }
+
+/** 等待毫秒（发送间隔/节奏控制用）。 */
+export function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(ms) || 0)));
+}

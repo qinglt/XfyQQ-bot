@@ -717,3 +717,9 @@ CI（`.github/workflows/ci.yml`）在 push / PR 时运行 `npm ci`、`npm run li
   → 休眠（diving / 定时睡）
   → 巡逻 / 睡眠 / 回复检查定时器继续叫醒它
 ```
+
+---
+
+## 参考项目
+
+- [LismQQ-bot](https://github.com/qianshengw/LismQQ-bot) —— 本项目基于其代码与设计改造而来，感谢原作者的贡献。

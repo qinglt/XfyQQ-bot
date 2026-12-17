@@ -1,13 +1,22 @@
 // 控制台 / 工具 API 路由（/api/*、/status、/memory、/sessions/*）。
+import fs from 'node:fs';
+import path from 'node:path';
 import { readJsonBody } from '../http-utils.js';
 import { clampInt } from '../util.js';
 import { readConfigFile } from '../config-store.js';
 import { normalizeAdminConfig } from '../system-commands.js';
-import { loadSystemPrompt } from '../prompt.js';
+import { loadSystemPrompt, derivePersonaName } from '../prompt.js';
 import { DEFAULT_WAKE_CONFIG } from '../social-v2.js';
 import { SocialV2Store } from '../social-v2.js';
 import { SocialV1Store } from '../social-v1.js';
 import { WakeScheduler } from '../wake-scheduler.js';
+
+/** 控制台展示用的脱敏 key：长 key（≥12 位）显示「前缀 6 位 + … + 末 4 位」，短 key 全圆点。 */
+export function maskApiKey(key) {
+  const k = String(key ?? '');
+  if (!k) return '';
+  return k.length >= 12 ? `${k.slice(0, 6)}……${k.slice(-4)}` : '••••••••';
+}
 
 export const apiRoutes = [
   {
@@ -129,7 +138,8 @@ export const apiRoutes = [
           provider: m.provider ?? 'deepseek',
           model: m.model ?? '',
           baseUrl: m.baseUrl ?? '',
-          // 不回传 key 的任何字符片段，只表明是否已配置
+          // 只回传脱敏串（长 key 显示前缀 6 位 + … + 末 4 位），不回传完整 key
+          apiKeyMasked: maskApiKey(key),
           hasApiKey: key.length > 0,
           thinkingLevel: m.thinkingLevel ?? 'off',
           maxTokens: m.maxTokens ?? 2048,
@@ -789,6 +799,72 @@ export const apiRoutes = [
       } catch (error) {
         // reconfigure 失败时文件已保存——下次重启或重建会话仍会生效
         sendJson(200, { ok: true, note: `已保存；即时生效失败（${error?.message ?? error}），新会话将使用新人设` });
+      }
+      return;
+    },
+  },
+  {
+    method: 'GET',
+    path: '/api/personas',
+    handler: async (bridge, req, res, url, sendJson) => {
+      sendJson(200, {
+        ok: true,
+        active: bridge._personaFileRel(),
+        name: String(bridge.config.persona?.name ?? ''),
+        personas: bridge._listPersonas(),
+      });
+      return;
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/personas/switch',
+    handler: async (bridge, req, res, url, sendJson) => {
+      const body = await readJsonBody(req);
+      const target = bridge._resolvePersonaFile(body?.file);
+      if (!target) {
+        sendJson(400, { ok: false, error: '人格文件不存在或路径不合法（仅支持 roles/ 下的 .md 文件）' });
+        return;
+      }
+      let content = '';
+      try {
+        content = fs.readFileSync(target.path, 'utf8');
+      } catch (error) {
+        sendJson(500, { ok: false, error: `读取人格文件失败：${error?.message ?? error}` });
+        return;
+      }
+      if (!content.trim()) {
+        sendJson(400, { ok: false, error: '人格文件为空，无法切换' });
+        return;
+      }
+      const name = derivePersonaName(content, path.basename(target.path));
+      const configPath = bridge._configPath();
+      try {
+        const raw = readConfigFile(configPath);
+        raw.persona = { ...(raw.persona ?? {}), systemPrompt: '', systemPromptFile: target.file, name };
+        bridge._writeConfigFile(configPath, raw);
+      } catch (error) {
+        sendJson(500, { ok: false, error: `写入配置失败：${error?.message ?? error}` });
+        return;
+      }
+      // 落盘成功 → 提交运行态
+      bridge.config.persona = { ...(bridge.config.persona ?? {}), systemPrompt: '', systemPromptFile: target.file, name };
+      if (bridge.wakeScheduler) bridge.wakeScheduler.myName = name;
+      const resolved = loadSystemPrompt(bridge.config, bridge.rootDir);
+      try {
+        const result = await bridge.sessionManager?.reconfigure({ systemPrompt: resolved });
+        sendJson(200, {
+          ok: true,
+          file: target.file,
+          name,
+          note: result?.pending ? `已切换为「${name}」，${result.pending} 个会话待回合结束生效` : `已切换为「${name}」并即时生效（历史会话保留）`,
+          version: result?.version ?? null,
+          applied: result?.applied ?? 0,
+          pendingSessions: result?.pending ?? 0,
+        });
+      } catch (error) {
+        // 配置已落盘：即使即时重建失败，新会话/重启后仍使用新人格
+        sendJson(200, { ok: true, file: target.file, name, note: `已切换为「${name}」；即时生效失败（${error?.message ?? error}），新会话将使用新人格` });
       }
       return;
     },

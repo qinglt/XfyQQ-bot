@@ -48,6 +48,8 @@
     "maxTokens": 2048
   },
   "persona": {
+    // 人格名：用于名字唤醒（提到即醒）与【你是谁】身份提示；切换人格时自动从文件标题推导并写回
+    "name": "",
     // 系统提示词；也支持指向文件（相对桥接目录），文件内容会覆盖内联值
     "systemPrompt": "",
     "systemPromptFile": "roles/default.md"

@@ -442,6 +442,16 @@ test('Bridge 集成：图片/图文回复（OneBot 图文消息段、官方 send
   const bridge2 = new Bridge({ config, rootDir: tmp, deps: { bot: officialBot } });
   bridge2.running = true;
   bridge2.apiPool.fetchImpl = bridge.apiPool.fetchImpl;
+
+  // 「必须 @ 机器人」严格判定：@全体 / @其他成员不算，只有真正 @ 机器人才算
+  bridge.myQQId = '999';
+  const onebotAt = (qq) => ({ groupId: '200', text: '/每日图 风景', raw: { message: [{ type: 'at', data: { qq } }, { type: 'text', data: { text: ' /每日图 风景' } }] } });
+  assert.equal(bridge._isDirectBotMention(onebotAt('all')), false, 'OneBot @全体不算 @机器人');
+  assert.equal(bridge._isDirectBotMention(onebotAt('888')), false, 'OneBot @其他成员不算 @机器人');
+  assert.equal(bridge._isDirectBotMention(onebotAt('999')), true, 'OneBot 真正 @机器人算');
+  assert.equal(bridge2._isDirectBotMention({ groupId: '200', atMe: true, raw: { content: '<@all> /每日图 风景', mentions: [{ scope: 'all' }] } }), false, '官方 @全体不算 @机器人');
+  assert.equal(bridge2._isDirectBotMention({ groupId: '200', atMe: true, raw: { content: '/每日图 风景', mentions: [{ scope: 'single', is_you: true }] } }), true, '官方 is_you 算 @机器人');
+
   await bridge2.handleIncoming({ groupId: '200', userId: '100', senderName: '张三', text: '/每日图 风景', messageId: 'm3', atMe: true, images: [], raw: {} });
   assert.equal(officialSent.length, 1);
   assert.equal(officialSent[0].scene, 'group');

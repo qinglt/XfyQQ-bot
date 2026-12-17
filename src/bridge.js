@@ -1069,9 +1069,8 @@ export class Bridge {
    */
   async _handleApiPoolMessage(key, message, senderName) {
     if (!this.apiPool?.rules?.length) return false;
-    const atMe = message.groupId
-      ? (typeof message.atMe === 'boolean' ? message.atMe : this._isAtMe(message))
-      : true;
+    // 「必须 @ 机器人或私聊」只认真正 @ 到机器人：@全体成员 / @其他成员不算
+    const atMe = this._isDirectBotMention(message);
     let result;
     try {
       result = await this.apiPool.dispatch({
@@ -1461,6 +1460,33 @@ export class Bridge {
         && mentions.every((m) => m && m.scope === 'all')) return false;
       return true;
     }
+    if (!myId) return false;
+    const text = String(message.text ?? '').trimStart();
+    return text.startsWith(`[@${myId}]`) || text.startsWith(`<@${myId}>`) || text.startsWith(`<@!${myId}>`);
+  }
+
+  /**
+   * 是否真正 @ 到机器人本人（私聊视为满足）。
+   * 与 `_isAtMe` 不同：@全体成员、@其他成员都不算，供 API 池「必须 @ 或私聊」使用。
+   */
+  _isDirectBotMention(message) {
+    if (!message?.groupId) return true;
+    const raw = message.raw ?? {};
+    const myId = String(this.myQQId ?? this.bot?.selfId ?? raw.self_id ?? '').trim();
+    const segments = Array.isArray(raw.message) ? raw.message : [];
+    if (segments.length > 0) {
+      if (!myId) return false;
+      return segments.some((seg) => seg?.type === 'at' && String(seg.data?.qq ?? '') === myId);
+    }
+    if (this._qqProvider() === 'official') {
+      const mentions = Array.isArray(raw.mentions) ? raw.mentions : [];
+      if (mentions.some((m) => m?.is_you === true)) return true;
+      if (mentions.length > 0 && mentions.every((m) => m?.scope === 'all')) return false;
+      if (typeof message.atMe === 'boolean' && !message.atMe) return false;
+      if (/<@all>/.test(String(raw.content ?? ''))) return false;
+      return message.atMe === true || mentions.length > 0;
+    }
+    if (typeof message.atMe === 'boolean') return message.atMe;
     if (!myId) return false;
     const text = String(message.text ?? '').trimStart();
     return text.startsWith(`[@${myId}]`) || text.startsWith(`<@${myId}>`) || text.startsWith(`<@!${myId}>`);

@@ -166,9 +166,11 @@ export function normalizeOfficialMessage(eventType, data) {
   }
   if (extra.length) text = [text, ...extra].filter(Boolean).join('\n');
 
-  const mentionedMe = type === 'GROUP_AT_MESSAGE_CREATE'
-    || mentions.some((m) => m?.is_you === true || m?.scope === 'all')
-    || /<@all>/.test(String(data.content ?? ''));
+  // @全体成员（含 QQ 给 scope=all 标的 is_you=true）不算真正 @ 到机器人；
+  // GROUP_AT_MESSAGE_CREATE 若消息里带 @全体也不当作直呼机器人。
+  const mentionsAll = mentions.some((m) => m?.scope === 'all') || /<@all>/.test(String(data.content ?? ''));
+  const mentionsMe = mentions.some((m) => m?.is_you === true && m?.scope !== 'all');
+  const mentionedMe = mentionsMe || (type === 'GROUP_AT_MESSAGE_CREATE' && !mentionsAll);
   const memberOpenId = author.member_openid || author.id || author.user_openid || '';
   const userOpenId = isPrivate
     ? (author.user_openid || author.id || '')

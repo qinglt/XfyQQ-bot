@@ -178,9 +178,25 @@ test('官方事件归一化：群 @、群全量、单聊、引用与图片', () 
       ],
     },
   }));
-  assert.equal(full.atMe, true, '@全体成员沿用 OneBot 语义视为 @机器人');
+  assert.equal(full.atMe, false, '@全体成员不算真正 @机器人');
   assert.ok(full.text.includes('@小红'));
   assert.ok(full.text.includes('@全体成员'));
+
+  // 实测 @全体成员 时 QQ 也会标 is_you=true 且 scope='all'；即使事件名是 GROUP_AT_MESSAGE_CREATE 也不算直呼
+  const atAllOnly = normalizeOfficialMessage('GROUP_AT_MESSAGE_CREATE', groupEvent({
+    id: 'AT_ALL',
+    content: ' /来碗鸡汤',
+    extras: { mentions: [{ member_openid: 'USER_OPEN_1', scope: 'all', is_you: true }] },
+  }));
+  assert.equal(atAllOnly.atMe, false, '官方 @全体（is_you=true + scope=all）不算 @机器人');
+  assert.equal(atAllOnly.text, '/来碗鸡汤');
+
+  const atDirect = normalizeOfficialMessage('GROUP_AT_MESSAGE_CREATE', groupEvent({
+    id: 'AT_DIRECT',
+    content: ' /来碗鸡汤',
+    extras: { mentions: [{ member_openid: 'OTHER', scope: 'single', is_you: true }] },
+  }));
+  assert.equal(atDirect.atMe, true, '真正 @机器人 仍算');
 
   const plain = normalizeOfficialMessage('GROUP_MESSAGE_CREATE', groupEvent({ id: 'G_3', content: '普通群聊' }));
   assert.equal(plain.atMe, false);

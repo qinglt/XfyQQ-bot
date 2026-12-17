@@ -1408,14 +1408,14 @@ export class Bridge {
   }
 
   _shouldRespondInGroup(message) {
-    // 群聊：被 @（含 @全体成员）或引用机器人回复时响应
+    // 群聊：被真正 @ 机器人或引用机器人回复时响应（@全体成员 / @其他人不算）
     if (this._isAtMe(message)) return true;
     if (message.quote?.isMe === true) return this.config.trigger?.replyAlways === true;
     const raw = message.raw ?? {};
     const atMe = (raw.message ?? []).some((seg) => {
       if (seg?.type !== 'at') return false;
       const qq = String(seg.data?.qq ?? '');
-      return qq === this.myQQId || qq === 'all';
+      return qq !== 'all' && qq === this.myQQId;
     });
     // 引用了机器人自己的消息：回查被引用消息的发送者
     const replySeg = (raw.message ?? []).find((seg) => seg?.type === 'reply');
@@ -1454,10 +1454,12 @@ export class Bridge {
     if (myId && segments.some((seg) => seg?.type === 'at' && String(seg.data?.qq ?? '') === myId)) return true;
     if (typeof message.atMe === 'boolean') {
       if (!message.atMe) return false;
-      // 官方适配器把 @全体（scope=all）也算作 atMe，这里只认真正 @ 到机器人的情况
+      // 官方适配器把 @全体（scope=all，且 is_you 也可能为 true）也算作 atMe，这里只认真正 @ 到机器人的情况
       const mentions = Array.isArray(raw.mentions) ? raw.mentions : null;
-      if (this._qqProvider() === 'official' && mentions && mentions.length > 0
-        && mentions.every((m) => m && m.scope === 'all')) return false;
+      if (this._qqProvider() === 'official' && mentions) {
+        if (mentions.some((m) => m?.is_you === true && m?.scope !== 'all')) return true;
+        if (mentions.some((m) => m?.scope === 'all')) return false;
+      }
       return true;
     }
     if (!myId) return false;
@@ -1480,8 +1482,9 @@ export class Bridge {
     }
     if (this._qqProvider() === 'official') {
       const mentions = Array.isArray(raw.mentions) ? raw.mentions : [];
-      if (mentions.some((m) => m?.is_you === true)) return true;
-      if (mentions.length > 0 && mentions.every((m) => m?.scope === 'all')) return false;
+      // QQ 给 @全体成员 也标 is_you=true，但 scope='all'，必须排除
+      if (mentions.some((m) => m?.is_you === true && m?.scope !== 'all')) return true;
+      if (mentions.some((m) => m?.scope === 'all')) return false;
       if (typeof message.atMe === 'boolean' && !message.atMe) return false;
       if (/<@all>/.test(String(raw.content ?? ''))) return false;
       return message.atMe === true || mentions.length > 0;
@@ -1492,7 +1495,7 @@ export class Bridge {
     return text.startsWith(`[@${myId}]`) || text.startsWith(`<@${myId}>`) || text.startsWith(`<@!${myId}>`);
   }
 
-  /** @ 判定（含 @全体成员）。myQQId 未知时退化为「有 at 段即命中」——宁可多响应不漏 @。 */
+  /** @ 判定：只认真正 @ 到机器人，@全体成员不算。myQQId 未知时退化为「有非全体 at 段即命中」。 */
   _isAtMe(message) {
     // 官方适配器已经在事件里判定好 whether at me；OneBot 没有该字段时继续走消息段判定。
     if (typeof message.atMe === 'boolean') return message.atMe;
@@ -1500,7 +1503,7 @@ export class Bridge {
     return (raw.message ?? []).some((seg) => {
       if (seg?.type !== 'at') return false;
       const qq = String(seg.data?.qq ?? '');
-      if (qq === 'all') return true;
+      if (qq === 'all') return false;
       return this.myQQId ? qq === this.myQQId : true;
     });
   }

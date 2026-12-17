@@ -423,6 +423,14 @@ test('Bridge 集成：图片/图文回复（OneBot 图文消息段、官方 send
   assert.equal(fetchCount, 0);
   assert.equal(sent.length, 0);
 
+  // OneBot 只 @全体：不算 @ 机器人，不触发「必须 @」规则，也不会进入普通响应
+  await bridge.handleIncoming({
+    groupId: '200', userId: '100', senderName: '张三', text: '/每日图 风景', messageId: 'm1all', images: [],
+    raw: { message: [{ type: 'at', data: { qq: 'all' } }, { type: 'text', data: { text: ' /每日图 风景' } }] },
+  });
+  assert.equal(fetchCount, 0);
+  assert.equal(sent.length, 0);
+
   // 群聊 @ 后命中：OneBot 单条消息段（文字 + 图片）
   await bridge.handleIncoming({ groupId: '200', userId: '100', senderName: '张三', text: '/每日图 风景', messageId: 'm2', atMe: true, images: [], raw: {} });
   assert.equal(fetchCount, 1);
@@ -450,7 +458,16 @@ test('Bridge 集成：图片/图文回复（OneBot 图文消息段、官方 send
   assert.equal(bridge._isDirectBotMention(onebotAt('888')), false, 'OneBot @其他成员不算 @机器人');
   assert.equal(bridge._isDirectBotMention(onebotAt('999')), true, 'OneBot 真正 @机器人算');
   assert.equal(bridge2._isDirectBotMention({ groupId: '200', atMe: true, raw: { content: '<@all> /每日图 风景', mentions: [{ scope: 'all' }] } }), false, '官方 @全体不算 @机器人');
+  assert.equal(bridge2._isDirectBotMention({ groupId: '200', atMe: true, raw: { content: '/每日图 风景', mentions: [{ scope: 'all', is_you: true }] } }), false, '官方 @全体 is_you=true + scope=all 不算 @机器人');
   assert.equal(bridge2._isDirectBotMention({ groupId: '200', atMe: true, raw: { content: '/每日图 风景', mentions: [{ scope: 'single', is_you: true }] } }), true, '官方 is_you 算 @机器人');
+
+  // 官方 @全体 消息：不调用 API、不发送
+  await bridge2.handleIncoming({
+    groupId: '200', userId: '100', senderName: '张三', text: '/每日图 风景', messageId: 'm3all', atMe: false, images: [],
+    raw: { content: '/每日图 风景', mentions: [{ scope: 'all', is_you: true }] },
+  });
+  assert.equal(fetchCount, 1, '官方 @全体 不触发必须 @ 的 API 规则');
+  assert.equal(officialSent.length, 0);
 
   await bridge2.handleIncoming({ groupId: '200', userId: '100', senderName: '张三', text: '/每日图 风景', messageId: 'm3', atMe: true, images: [], raw: {} });
   assert.equal(officialSent.length, 1);

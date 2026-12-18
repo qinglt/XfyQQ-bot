@@ -259,6 +259,7 @@ await test('A3：唤醒回合出错（timeout/断连）后未读保留、下次�
   const { bridge, tmp } = makeBridge();
   await bridge._startInternalHttp();
   bridge.running = true; // pushIncoming 需 running
+  bridge.bot = { sendGroupMessage: async () => ({}), sendPrivateMessage: async () => ({}) };
   // 投递两条未读并确认 seq（handleIncoming 用 {groupId, userId, text} 形状）
   await bridge.handleIncoming({ groupId: '200', userId: '100', text: '在吗', images: [], raw: {} });
   await bridge.handleIncoming({ groupId: '200', userId: '100', text: '没人理我吗', images: [], raw: {} });
@@ -280,6 +281,64 @@ await test('A3：唤醒回合出错（timeout/断连）后未读保留、下次�
   await bridge._runWakeTurn('g200', 'atMention');
   assert.equal(bridge.socialV2.get('g200').lastReadThroughSeq, savedReadSeq, '出错回合不得推进已读水位');
   assert.ok(bridge.socialV2.peekUnread('g200').length >= savedUnreadLen, '出错回合不得清未读');
+  if (bridge.internalServer) await new Promise((resolve) => bridge.internalServer.close(resolve));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+await test('唤醒回合模型接口报错（402）：把错误摘要发到会话，节流且保留未读', async () => {
+  const { bridge, tmp } = makeBridge();
+  await bridge._startInternalHttp();
+  bridge.running = true;
+  const sent = [];
+  bridge.bot = {
+    sendGroupMessage: async (gid, msg) => { sent.push({ gid, msg }); return {}; },
+    sendPrivateMessage: async (uid, text) => { sent.push({ uid, text }); return {}; },
+  };
+  await bridge.handleIncoming({ groupId: '200', userId: '100', text: '在吗', images: [], raw: {} });
+  const err = '402: {"message":"Insufficient Balance (request_id: abc)","type":"insufficient_balance_error","code":"insufficient_balance_error"}';
+  bridge.sessionManager = {
+    has: () => true,
+    get: async () => ({
+      prompt: async () => ({ text: '', errorMessage: err }),
+      listeners: {},
+    }),
+    save: () => {},
+  };
+  bridge.wakeScheduler.setBusy('g200', true);
+  const beforeReplyAt = bridge.socialV2.get('g200').lastAiReplyAt;
+  const unreadBefore = bridge.socialV2.peekUnread('g200').length;
+
+  await bridge._runWakeTurn('g200', 'atMention');
+  const notices = () => sent
+    .map((x) => String(x.msg ?? x.text))
+    .filter((s) => s.includes('Insufficient Balance') || s.includes('Request timed out.'));
+  assert.equal(notices().length, 1, '应发出一次报错提示');
+  const notice = notices()[0];
+  assert.equal(notice, err, '应原样发送报错内容，不做摘要/改写');
+  assert.ok(notice.includes('402'), '应包含状态码');
+  assert.ok(notice.includes('Insufficient Balance'), '应包含接口错误 message');
+  assert.ok(notice.includes('request_id: abc'), '应保留排查线索 request_id');
+  assert.equal(bridge.socialV2.get('g200').lastAiReplyAt, beforeReplyAt, '报错提示不应伪装成 AI 回复');
+  assert.ok(bridge.socialV2.peekUnread('g200').length >= unreadBefore, '报错回合不得清未读');
+
+  // 同一会话 60 秒内同一报错不重复刷屏
+  await bridge._runWakeTurn('g200', 'atMention');
+  assert.equal(notices().length, 1, '60 秒内相同报错应被节流');
+
+  // 巡逻唤醒（无用户未读）失败不应往群里发报错
+  bridge.socialV2.get('g200').unread = [];
+  await bridge._runWakeTurn('g200', 'proactiveCheck');
+  assert.equal(notices().length, 1, '巡逻失败不刷报错');
+  // 不同错误不走同一节流键（内容不同可发）
+  bridge.sessionManager.get = async () => ({
+    prompt: async () => ({ text: '', errorMessage: 'Request timed out.' }),
+    listeners: {},
+  });
+  bridge.socialV2.pushIncoming('g200', { sender: '张三', userId: '100', text: '还在吗', atMe: true });
+  await bridge._runWakeTurn('g200', 'atMention');
+  assert.equal(notices().length, 2, '不同错误应能发出新的报错');
+  assert.equal(notices()[1], 'Request timed out.', '非 JSON 错误应原样发出');
+
   if (bridge.internalServer) await new Promise((resolve) => bridge.internalServer.close(resolve));
   fs.rmSync(tmp, { recursive: true, force: true });
 });

@@ -255,7 +255,7 @@ body.ready .boot-loading { display: none; }
   color: var(--muted);
   text-transform: uppercase;
 }
-.theme-btn {
+.theme-btn, .gh-btn {
   margin: 10px 4px 12px;
   width: calc(100% - 8px);
   padding: 9px 12px;
@@ -270,9 +270,18 @@ body.ready .boot-loading { display: none; }
   text-transform: none;
   transition: background .16s ease, color .16s ease, border-color .16s ease;
 }
-.theme-btn:hover { background: #fff; color: var(--primary-ink); border-color: rgba(59, 130, 246, .25); }
-[data-theme="dark"] .theme-btn { background: rgba(255, 255, 255, .04); border-color: var(--line); }
-[data-theme="dark"] .theme-btn:hover { background: var(--panel-2); color: var(--primary-ink); }
+.theme-btn:hover, .gh-btn:hover { background: #fff; color: var(--primary-ink); border-color: rgba(59, 130, 246, .25); }
+[data-theme="dark"] .theme-btn, [data-theme="dark"] .gh-btn { background: rgba(255, 255, 255, .04); border-color: var(--line); }
+[data-theme="dark"] .theme-btn:hover, [data-theme="dark"] .gh-btn:hover { background: var(--panel-2); color: var(--primary-ink); }
+.gh-btn {
+  margin: 0 4px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+}
+.gh-btn svg { width: 14px; height: 14px; flex: 0 0 auto; }
 
 /* ── 主区 ── */
 .main { padding: 0 0 60px; min-width: 0; }
@@ -780,6 +789,10 @@ pre.mem {
         </a>
       </template>
     </nav>
+    <a class="gh-btn" href="https://github.com/qinglt/XfyQQ-bot" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>GitHub 项目</span>
+    </a>
     <button class="theme-btn" @click="toggleTheme()" x-text="theme === 'dark' ? '◧ 浅色模式' : '◨ 深色模式'"></button>
     <div class="rail-foot" x-text="'LOCAL / NO AUTH'"></div>
   </aside>
@@ -795,8 +808,8 @@ pre.mem {
         <div class="item">BOT <b x-text="status.myQQName || status.myQQId || '—'"></b></div>
         <div class="item">SESS <b x-text="(status.sessions || []).length"></b></div>
         <div class="item">MEM <b x-text="status.memory ? status.memory.count : '—'"></b></div>
-        <div class="item">TOK <b x-text="fmtTokens(totalTokens())"></b></div>
-        <div class="item">¥ <b x-text="num(status.ledger?.cost || 0)"></b></div>
+        <div class="item">TOK <b x-text="fmtTokens(today.totalTokens || 0)"></b></div>
+        <div class="item">¥ <b x-text="num(today.cost || 0)"></b></div>
       </div>
       <div class="conn-block" :class="connClass()">
         <span class="sq"></span><span x-text="connLabel()"></span>
@@ -1077,11 +1090,12 @@ pre.mem {
       <div class="block">
         <header>系统指令管理员 <span class="tag">写回 config.json</span></header>
         <div class="body">
-          <div class="row"><div class="f2"><label class="f">管理员列表（QQ 号 / OpenID，逗号分隔）</label>
-            <input type="text" x-model="adminCfg.users" placeholder="10001, OPENID_A"></div></div>
+          <div class="row"><div class="f2"><label class="f">管理员列表（<span x-text="status.provider === 'official' ? '用户 OpenID' : 'QQ 号 / OpenID'"></span>，逗号分隔）</label>
+            <input type="text" x-model="adminCfg.users" :placeholder="status.provider === 'official' ? 'OPENID_A' : '10001, OPENID_A'"></div></div>
           <div class="row"><div class="fx"><button class="btn primary" @click="saveAdmin()">保存管理员</button></div></div>
           <div class="notice" x-show="msg.admin" x-text="msg.admin"></div>
-          <div class="notice blue">管理员可使用 /stats、/zt、/op、/deop；/op /deop 增删的也是这里的用户列表。仅支持 QQ 号或 OpenID，会话 ID（如 g200）无效。</div>
+          <div class="notice blue" x-show="status.provider === 'official'">当前为 QQ 官方机器人：官方接口不提供 QQ 号，管理员只能填写用户 OpenID（可在白名单私聊发送 /sid 查看「发送者 OpenID」）；填写 QQ 号无效。</div>
+          <div class="notice blue" x-show="status.provider !== 'official'">管理员可使用 /stats、/zt、/op、/deop；/op /deop 增删的也是这里的用户列表。仅支持 QQ 号或 OpenID，会话 ID（如 g200）无效。</div>
           <div class="notice" x-show="(adminCfg.sessions || []).length" x-text="'另有 ' + (adminCfg.sessions || []).length + ' 个会话级管理员（来自 config.admin.sessions 手动配置，本页不修改）：' + (adminCfg.sessions || []).join('、')"></div>
         </div>
       </div>
@@ -1490,7 +1504,7 @@ function app() {
       { id: 'apipool', no: '09', label: 'API 面板', icon: ico('<path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 5l-2 14"/>') },
     ],
     features: { v1: { enabled: false, mode: 'off' }, v2: { enabled: false, mode: 'off' } }, status: {}, model: {}, runtime: {}, usage: {}, series: {},
-    daily: {}, dailyDays: 7,
+    daily: {}, dailyDays: 7, today: {},
     apiPool: { rules: [], logs: [], editing: false, form: blankApiRule(), testResult: '', msg: '' },
     memoryRecords: [], memoryFilter: '',
     personaText: '', personaFile: '', personaList: [], personaBaseline: '', switchingPersona: false,
@@ -1575,8 +1589,13 @@ function app() {
 
     // ── 数据加载 ──
     async refreshShell() {
-      const [s, u] = await Promise.all([this.api('/status'), this.api('/api/tokens/summary')]);
+      const [s, u, d] = await Promise.all([
+        this.api('/status'),
+        this.api('/api/tokens/summary'),
+        this.api('/api/tokens/daily?days=1').catch(() => ({ days: [] })),
+      ]);
       this.status = s; this.usage = u;
+      this.today = (d && d.days && d.days[d.days.length - 1]) || {};
     },
     loadView(id) {
       const map = {

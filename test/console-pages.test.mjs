@@ -246,6 +246,25 @@ await test('/api/admin：读写 admin.users 并即时生效，拒绝会话 ID �
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+await test('/api/admin：官方机器人保存 QQ 号被拒绝，OpenID 正常保存', async () => {
+  const { bridge, tmp } = makeBridge({
+    qq: { provider: 'official', wsUrl: 'ws://127.0.0.1:1', httpUrl: '', accessToken: '' },
+    admin: { sessions: ['g999'], users: ['OPENID_A'] },
+  });
+  await bridge._startInternalHttp();
+  const bad = await call(bridge, '/api/admin', { method: 'POST', body: { users: ['OPENID_A', '878879452'] } });
+  assert.equal(bad.status, 400);
+  assert.ok(String(bad.data.error).includes('OpenID'));
+  assert.deepEqual(bridge.config.admin.users, ['OPENID_A']);
+
+  const ok = await call(bridge, '/api/admin', { method: 'POST', body: { users: ['OPENID_B'] } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.data.users, ['OPENID_B']);
+  bridge.internalServer.closeAllConnections?.();
+  await new Promise((resolve) => bridge.internalServer.close(resolve));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
 for (const [name, promise] of asyncs) {
   await promise;
 }

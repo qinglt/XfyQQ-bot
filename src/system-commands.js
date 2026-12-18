@@ -199,22 +199,19 @@ function formatSize(bytes) {
   return `${(n / 1024 ** 2).toFixed(1)} MB`;
 }
 
-/** /sid 回复：会话 ID + 配置提示。 */
-export function formatSidReply({ key, message = {}, isAdmin = false } = {}) {
+/** /sid 回复：会话 ID 与成员信息。provider=official 时发送者标识为 OpenID。 */
+export function formatSidReply({ key, message = {}, isAdmin = false, provider = 'onebot' } = {}) {
   const userId = String(message.userId ?? '');
+  const official = provider === 'official';
   const lines = [`当前会话 ID：${key}`];
   if (message.groupId) {
     lines.push(`群号：${message.groupId}`);
-    lines.push(`发送者 QQ：${userId}`);
+    lines.push(`${official ? '发送者 OpenID' : '发送者 QQ'}：${userId}`);
     lines.push(`该用户私聊会话 ID：p${userId}`);
     lines.push(`管理员权限：${isAdmin ? '是' : '否'}`);
-    lines.push(`白名单配置：控制台「权限控制」页，或 config.json 的 allow.groups 加入 ${message.groupId}`);
-    lines.push(`管理员配置：管理员发送 /op <QQ号> 可添加管理员（仅支持用户 QQ 号/OpenID）；或写入 config.json 的 admin.users`);
   } else {
-    lines.push(`QQ 号：${userId}`);
+    lines.push(`${official ? 'OpenID' : 'QQ 号'}：${userId}`);
     lines.push(`管理员权限：${isAdmin ? '是' : '否'}`);
-    lines.push(`白名单配置：控制台「权限控制」页，或 config.json 的 allow.private 加入 ${userId}`);
-    lines.push(`管理员配置：管理员发送 /op <QQ号> 可添加管理员；或写入 config.json 的 admin.users`);
   }
   return lines.join('\n');
 }

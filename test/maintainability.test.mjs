@@ -138,8 +138,10 @@ await test('Bridge._writeWhitelist / 管理员写回保留注释并即时生效'
 });
 
 await test('路由表：API / Agent 路由按方法+路径查表分发', () => {
-  assert.equal(routeCount, 57);
+  // 58 = API 43 + Agent 15（含 4595510 新增的 GET /api/tokens/daily）
+  assert.equal(routeCount, 58);
   assert.equal(typeof findRoute('GET', '/api/model'), 'function');
+  assert.equal(typeof findRoute('GET', '/api/tokens/daily'), 'function');
   assert.equal(typeof findRoute('POST', '/api/admin'), 'function');
   assert.equal(typeof findRoute('POST', '/agent/send'), 'function');
   assert.equal(typeof findRoute('GET', '/agent/unread'), 'function');

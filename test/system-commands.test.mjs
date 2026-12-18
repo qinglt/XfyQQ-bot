@@ -175,18 +175,32 @@ test('formatAdminChangeReply：无参数用法、无变化与移除后无管理�
 
 // ── 渲染 ────────────────────────────────────────────────────────────────────
 
-test('formatSidReply：群聊与私聊包含关键配置提示', () => {
+test('formatSidReply：群聊与私聊只保留会话/成员信息，不含配置提示行', () => {
   const group = formatSidReply({ key: 'g200', message: { groupId: '200', userId: '100' }, isAdmin: true });
+  const groupLines = group.split('\n');
+  assert.equal(groupLines.length, 5);
   assert.ok(group.includes('当前会话 ID：g200'));
   assert.ok(group.includes('群号：200'));
   assert.ok(group.includes('管理员权限：是'));
-  assert.ok(group.includes('allow.groups'));
-  assert.ok(group.includes('/op'));
+  assert.ok(!group.includes('白名单配置'));
+  assert.ok(!group.includes('管理员配置'));
+  assert.ok(!group.includes('/op'));
 
   const priv = formatSidReply({ key: 'p100', message: { groupId: null, userId: '100' }, isAdmin: false });
+  const privLines = priv.split('\n');
+  assert.equal(privLines.length, 3);
   assert.ok(priv.includes('当前会话 ID：p100'));
+  assert.ok(priv.includes('QQ 号：100'));
   assert.ok(priv.includes('管理员权限：否'));
-  assert.ok(priv.includes('allow.private'));
+  assert.ok(!priv.includes('白名单配置'));
+  assert.ok(!priv.includes('管理员配置'));
+
+  // 官方机器人发送者标识是 OpenID，不标成 QQ
+  const official = formatSidReply({ key: 'pOPENID_A', message: { groupId: null, userId: 'OPENID_A' }, isAdmin: true, provider: 'official' });
+  assert.ok(official.includes('OpenID：OPENID_A'));
+  assert.ok(!official.includes('QQ 号'));
+  const officialGroup = formatSidReply({ key: 'gGID', message: { groupId: 'GID', userId: 'OPENID_A' }, isAdmin: true, provider: 'official' });
+  assert.ok(officialGroup.includes('发送者 OpenID：OPENID_A'));
 });
 
 test('formatSessionStats：无记录与有记录', () => {
@@ -212,8 +226,7 @@ test('formatSessionStats：无记录与有记录', () => {
 test('formatSessionStats：长会话 ID 用省略号截断', () => {
   const longKey = 'p364B772196CD8EEC3994D461E41E46A7';
   assert.equal(formatSessionKeyForDisplay('p100'), 'p100');
-  assert.equal(formatSessionKeyForDisplay(longKey), 'p364B772196CD…46A7');
-  assert.ok(formatSessionKeyForDisplay(longKey).length <= 18);
+  assert.equal(formatSessionKeyForDisplay(longKey), 'p364B77219……');
 });
 
 test('formatServerStatus：包含开机/运行时长、主机、负载、内存、磁盘、温度、会话，不含已移除项', () => {
@@ -470,6 +483,25 @@ test('handleIncoming：官方机器人指令回复走被动回复但不引用原
   assert.equal('quoteMessageId' in calls[0], false);
   assert.equal(calls[0].scene, 'group');
   assert.equal(calls[0].targetId, '300');
+});
+
+test('handleIncoming：官方机器人 /op 拒绝 QQ 号并提示用 OpenID，/deop 可清理旧 QQ 号', async () => {
+  const officialQq = { ...BASE_CONFIG.qq, provider: 'official' };
+  const { bridge, sent } = makeBridge({ qq: officialQq, admin: { sessions: [], users: ['100'] } });
+  assert.equal(bridge._qqProvider(), 'official');
+
+  await bridge.handleIncoming({ groupId: null, userId: '100', text: '/op 878879452', images: [], raw: {} });
+  assert.equal(sent.length, 1);
+  assert.ok(String(sent[0].text).includes('官方机器人不提供 QQ 号'));
+  assert.ok(String(sent[0].text).includes('/sid'));
+  assert.deepEqual(bridge.config.admin.users, ['100'], '未写入无效 QQ 号');
+
+  // 已有旧 QQ 号条目允许 /deop 清理
+  bridge.config.admin.users = ['100', '878879452'];
+  bridge._commandReplyAt.clear();
+  await bridge.handleIncoming({ groupId: null, userId: '100', text: '/deop 878879452', images: [], raw: {} });
+  assert.equal(sent.length, 2);
+  assert.deepEqual(bridge.config.admin.users, ['100']);
 });
 
 for (const run of pending) await run();

@@ -938,7 +938,7 @@ export class Bridge {
 
     // 公共查询：未放行会话也可用，方便拿到会话 ID / 配置提示
     if (command.name === 'sid') {
-      await this._replySystemCommand(key, message, formatSidReply({ key, message, isAdmin: admin }));
+      await this._replySystemCommand(key, message, formatSidReply({ key, message, isAdmin: admin, provider: this._qqProvider() }));
       return true;
     }
     if (command.name === 'help') {
@@ -993,12 +993,25 @@ export class Bridge {
     return false;
   }
 
+  /** 官方机器人不提供 QQ 号（发送者标识是 OpenID）：返回看起来像 QQ 号的无效管理员 ID。 */
+  _officialUnsupportedAdminIds(ids = []) {
+    if (this._qqProvider() !== 'official') return [];
+    return ids.map(String).filter((id) => /^\d{5,12}$/.test(id));
+  }
+
   /** 执行 /op、/deop：只修改 admin.users（QQ 号或 OpenID）并写回 config.json，返回给用户的文本。 */
   _handleAdminCommand(command, parsed = resolveAdminTargets({ args: command.args })) {
     const { targets, invalid, explicit } = parsed;
     const current = normalizeAdminConfig(this.config.admin);
     if (!explicit || (targets.length === 0 && invalid.length === 0)) {
       return formatAdminChangeReply({ action: command.name, explicit: false, after: current });
+    }
+    // 官方机器人只有 OpenID：/op 填 QQ 号无法匹配，明确提示；/deop 放行以便清理旧条目
+    if (command.name === 'op') {
+      const unsupported = this._officialUnsupportedAdminIds(targets.map((t) => t.id));
+      if (unsupported.length > 0) {
+        return `QQ 官方机器人不提供 QQ 号，无法按 QQ 号设置管理员：${unsupported.join('、')}\n请发送 /sid 查看「发送者 OpenID」，再用 /op <OpenID> 添加（或用控制台保存 OpenID）。`;
+      }
     }
     const next = { sessions: [...current.sessions], users: [...current.users] };
     const lists = { added: [], removed: [], present: [], absent: [] };
@@ -1853,6 +1866,35 @@ export class Bridge {
     return guardOutboundText(text, { plain, knownTokens: this.knownTokens });
   }
 
+  /**
+   * 模型接口报错原样发到 QQ（仅脱敏 + 折行空白），不做摘要/改写。
+   * 典型输入：`402: {"message":"Insufficient Balance (request_id: xxx)","type":"insufficient_balance_error"}`
+   */
+  _formatModelError(errorMessage) {
+    return redactAll(String(errorMessage ?? ''), this.knownTokens).replace(/\s+/g, ' ').trim();
+  }
+
+  /**
+   * 模型接口失败时把错误提示发到会话。
+   * - 只应在本回合有用户消息/被 @ 等「用户在等回复」的场景调用；巡逻唤醒失败只记日志。
+   * - 同一会话 60 秒内相同报错只发一次，避免未读保留反复重试时刷屏。
+   * - 用 reserved + meta:false：不占 AI 发送额度，也不污染 lastAiReplyAt 等社交状态。
+   */
+  async _notifyModelError(key, errorMessage) {
+    const text = this._formatModelError(errorMessage);
+    if (!text) return;
+    const runtime = this._runtimeFor(key);
+    const now = Date.now();
+    const last = runtime.modelErrorNotice;
+    if (last && last.text === text && now - last.at < 60 * 1000) return;
+    runtime.modelErrorNotice = { text, at: now };
+    try {
+      await this._sendToSession(key, text, undefined, { reserved: true, meta: false });
+    } catch (error) {
+      console.error(`[bridge] 模型报错提示发送失败（${key}）:`, error?.message ?? error);
+    }
+  }
+
   async _runWakeTurn(key, reason) {
     if (!this.sessionManager) return;
     // Reserve before asynchronous session creation, otherwise simultaneous @s
@@ -1986,6 +2028,9 @@ export class Bridge {
       // turn 结束：防呆判定（出错回合不算空醒——不是模型不想动，是没跑成）
       if (errorMessage) {
         this._v2Log(key, `唤醒回合出错: ${errorMessage}`);
+        // 用户在等回复（有未读或被 @/私聊）时，把接口报错发出去，别让机器人凭空装死。
+        // 巡逻唤醒（无未读、非 @）失败只写日志，避免无人触发时往群里刷报错。
+        if (hadUnread > 0 || hasAtMe) await this._notifyModelError(key, errorMessage);
         // Retry transient transport failure once per batch, only before QQ delivery.
         const state = this.socialV2.get(key);
         if (hadUnread > 0 && !this._hasRealSend(key)
@@ -2006,6 +2051,7 @@ export class Bridge {
       this.wakeScheduler.ensureWakeable(key);
     } catch (error) {
       errorMessage = error?.message ?? String(error);
+      if (hadUnread > 0 || hasAtMe) await this._notifyModelError(key, errorMessage);
       throw error;
     } finally {
       agent.listeners.onAssistantMessage = undefined;
@@ -2380,7 +2426,7 @@ export class Bridge {
       await this._runtimeFor(key).answerQueue;
       if (errorMessage) {
         console.error(`[bridge] ${key} 模型错误: ${errorMessage}`);
-        this._sendToQQSafe(message, '（模型这次没答上来，稍后再试试）');
+        this._sendToQQSafe(message, this._formatModelError(errorMessage) || '（模型这次没答上来，稍后再试试）');
         return;
       }
       // 模型没有用发送工具 → 自动转发最终回复（即时首答已发过则不重复）
@@ -2655,7 +2701,7 @@ export class Bridge {
     return '';
   }
 
-  async _sendToSession(key, text, replyToMessageId, { reserved = false } = {}) {
+  async _sendToSession(key, text, replyToMessageId, { reserved = false, meta = true } = {}) {
     if (!isValidSessionKey(key) || !this._sessionSendable(key)) throw new Error('会话不允许发送');
     // 最后一道闸——退场话/沉默标记绝不允许从任何路径发出去。
     // （老实现的底层发送不做退场话检查，reply/burst 因此能把「我先撤了」送进群里。）
@@ -2691,7 +2737,7 @@ export class Bridge {
       } else {
         await this.bot.sendPrivateMessage(key.slice(1), text);
       }
-      if (store) {
+      if (store && meta) {
         const st = store.get(key);
         st.lastAiReplyAt = Date.now();
         st.lastAiReplyWasQuestion = /[?？]\s*$/.test(String(text ?? '').trim());
@@ -2953,6 +2999,10 @@ export class Bridge {
     }
     if (invalid.length > 0) {
       return { ok: false, error: `无效的管理员 ID（仅支持 QQ 号或 OpenID，不支持群/会话）：${invalid.join('、')}` };
+    }
+    const unsupported = this._officialUnsupportedAdminIds(users);
+    if (unsupported.length > 0) {
+      return { ok: false, error: `QQ 官方机器人不提供 QQ 号，管理员只能填写用户 OpenID（白名单私聊发送 /sid 查看）：${unsupported.join('、')}` };
     }
     const current = normalizeAdminConfig(this.config.admin);
     const next = { sessions: [...current.sessions], users };

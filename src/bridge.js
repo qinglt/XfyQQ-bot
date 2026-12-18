@@ -307,6 +307,41 @@ class TokenLedger {
     return { ok: true, bucketMs, windowMs, buckets: series };
   }
 
+  /**
+   * 按自然日（本地时区）汇总最近 N 天用量。
+   * 区间内无用量的日期也会返回零值行（便于趋势/缺口观察），按日期升序。
+   */
+  daily({ days = 7 } = {}) {
+    const span = Math.max(1, Math.min(180, Number(days) || 7));
+    const now = new Date();
+    const keyOf = (ts) => {
+      const d = new Date(ts);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const map = new Map();
+    for (let i = 0; i < span; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (span - 1) + i);
+      const date = keyOf(d.getTime());
+      map.set(date, { date, input: 0, cacheRead: 0, output: 0, totalTokens: 0, requests: 0, cost: 0 });
+    }
+    const rows = map;
+    for (const turn of this.turns) {
+      if (!turn || typeof turn.t !== 'number') continue;
+      const row = rows.get(keyOf(turn.t));
+      if (!row) continue;
+      const input = Number(turn.input) || 0;
+      const output = Number(turn.output) || 0;
+      row.input += input;
+      row.cacheRead += Number(turn.cacheRead) || 0;
+      row.output += output;
+      row.totalTokens += input + output;
+      row.requests += 1;
+      row.cost += Number(turn.cost) || 0;
+    }
+    const list = [...rows.values()];
+    return { ok: true, days: list, from: list[0]?.date ?? '', to: list[list.length - 1]?.date ?? '' };
+  }
+
   flush() {
     try {
       const tmp = `${this.statePath}.tmp`;
@@ -935,8 +970,7 @@ export class Bridge {
     }
 
     if (command.name === 'stats') {
-      const model = [this.config.model?.provider, this.config.model?.model].filter(Boolean).join(' / ');
-      await this._replySystemCommand(key, message, formatSessionStats({ key, ledger: this.ledger, model }));
+      await this._replySystemCommand(key, message, formatSessionStats({ key, ledger: this.ledger }));
       return true;
     }
     if (command.name === 'zt') {

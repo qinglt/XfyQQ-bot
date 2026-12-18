@@ -14,6 +14,7 @@ import {
   resolveAdminTargets,
   formatSidReply,
   formatSessionStats,
+  formatSessionKeyForDisplay,
   formatAdminChangeReply,
   collectServerStatus,
   formatServerStatus,
@@ -198,7 +199,7 @@ test('formatSessionStats：无记录与有记录', () => {
   bridge.ledger.add('p999', { input: 9999, output: 9999, cacheRead: 0 });
   const text = formatSessionStats({ key: 'p100', ledger: bridge.ledger, model: 'deepseek / deepseek-flash' });
   assert.ok(text.includes('本会话 Token 用量统计（p100）'));
-  assert.ok(text.includes('deepseek / deepseek-flash'));
+  assert.ok(!text.includes('deepseek / deepseek-flash'), '首行不再显示模型名称');
   assert.ok(text.includes('请求次数：2'));
   assert.ok(text.includes('未命中输入：2,000'));
   assert.ok(text.includes('缓存命中：500'));
@@ -208,7 +209,14 @@ test('formatSessionStats：无记录与有记录', () => {
   assert.ok(!text.includes('9999'));
 });
 
-test('formatServerStatus：包含运行/主机/内存/QQ/模型/会话', () => {
+test('formatSessionStats：长会话 ID 用省略号截断', () => {
+  const longKey = 'p364B772196CD8EEC3994D461E41E46A7';
+  assert.equal(formatSessionKeyForDisplay('p100'), 'p100');
+  assert.equal(formatSessionKeyForDisplay(longKey), 'p364B772196CD…46A7');
+  assert.ok(formatSessionKeyForDisplay(longKey).length <= 18);
+});
+
+test('formatServerStatus：包含开机/运行时长、主机、负载、内存、磁盘、温度、会话，不含已移除项', () => {
   const info = collectServerStatus({
     stateDir: os.tmpdir(),
     config: { model: { provider: 'deepseek', model: 'deepseek-flash' } },
@@ -219,13 +227,23 @@ test('formatServerStatus：包含运行/主机/内存/QQ/模型/会话', () => {
     sessions: 3,
     busy: 1,
   });
-  const text = formatServerStatus(info);
-  assert.ok(text.includes('服务器状态'));
-  assert.ok(text.includes('运行时间：'));
-  assert.ok(text.includes('内存：'));
-  assert.ok(text.includes('QQ：onebot 已连接 · 机器人 123456'));
-  assert.ok(text.includes('模型：deepseek / deepseek-flash'));
-  assert.ok(text.includes('会话：3 个（运行中 1）'));
+  const text = formatServerStatus({
+    ...info,
+    disk: info.disk ?? { used: 1024 ** 3, total: 2 * 1024 ** 3, pct: 50 },
+    temperatureC: Number.isFinite(info.temperatureC) ? info.temperatureC : 42.5,
+  });
+  const lines = text.split('\n');
+  assert.equal(lines[0].startsWith('开机时长：'), true);
+  assert.equal(lines[1].startsWith('运行时长：'), true);
+  assert.ok(lines.some((l) => l.startsWith('主机：') && !l.includes('Node ')));
+  assert.ok(lines.some((l) => l.startsWith('CPU：') || l.startsWith('内存：')));
+  assert.ok(lines.some((l) => l.startsWith('内存：') && !l.includes('系统') && !l.includes('进程')));
+  assert.ok(lines.some((l) => l.startsWith('磁盘：') && !l.includes('已用')));
+  assert.ok(lines.some((l) => l.startsWith('温度：')));
+  assert.ok(text.endsWith('会话：3 个（运行中 1）'));
+  assert.ok(!lines.some((l) => l.startsWith('服务器状态')));
+  assert.ok(!text.includes('QQ：'));
+  assert.ok(!text.includes('模型：'));
   assert.ok(!text.includes('[object Object]'));
 });
 
@@ -273,7 +291,7 @@ test('handleIncoming：群聊系统指令可通过 OneBot at 消息段 @机器�
     raw: { message: [{ type: 'at', data: { qq: '42' } }, { type: 'text', data: { text: ' /zt' } }] },
   });
   assert.equal(sent.length, 1);
-  assert.ok(String(sent[0].text).includes('服务器状态'));
+  assert.ok(String(sent[0].text).includes('开机时长：'));
 });
 
 test('handleIncoming：白名单内非管理员 @机器人 /zt 提示无权限', async () => {
@@ -289,7 +307,7 @@ test('handleIncoming：管理员 @机器人 /zt 与 /stats 返回结果，且不
   bridge._enqueueTurn = () => enqueued++;
   bridge.ledger.add('g200', { input: 100, output: 50, cacheRead: 20 });
   await bridge.handleIncoming({ groupId: '200', userId: '100', text: '[@42] /zt', images: [], raw: {} });
-  assert.ok(String(sent[0].text).includes('服务器状态'));
+  assert.ok(String(sent[0].text).includes('开机时长：'));
   // 绕过同一会话的回复冷却，验证下一条指令
   bridge._commandReplyAt.clear();
   await bridge.handleIncoming({ groupId: '200', userId: '100', text: '[@42] [回复:1] /stats', images: [], raw: {} });
@@ -337,7 +355,7 @@ test('handleIncoming：管理员列表为空时白名单私聊 /op <自己的QQ�
   // 认领后立即拥有管理权限
   bridge._commandReplyAt.clear();
   await bridge.handleIncoming({ groupId: null, userId: '100', text: '/zt', images: [], raw: {} });
-  assert.ok(String(sent[1].text).includes('服务器状态'));
+  assert.ok(String(sent[1].text).includes('开机时长：'));
 });
 
 test('handleIncoming：无参数 /op /deop 不生效；空管理员时私聊 /op 他人不能认领', async () => {

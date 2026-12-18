@@ -126,6 +126,34 @@ test('TokenLedger：累计与落盘恢复', () => {
   assert.equal(raw.bySession.p100.requests, 2);
 });
 
+test('TokenLedger：按天统计聚合与零值补日', () => {
+  const { bridge, tmp } = makeBridge();
+  bridge.ledger.add('p100', { input: 10, output: 5, cacheRead: 2 });
+  bridge.ledger.add('g200', { input: 20, output: 8, cacheRead: 3 });
+  const daily = bridge.ledger.daily({ days: 7 });
+  assert.equal(daily.days.length, 7);
+  const today = daily.days[daily.days.length - 1];
+  assert.equal(today.input, 30);
+  assert.equal(today.output, 13);
+  assert.equal(today.cacheRead, 5);
+  assert.equal(today.totalTokens, 43);
+  assert.equal(today.requests, 2);
+  assert.ok(daily.days.slice(0, 6).every((d) => d.requests === 0 && d.totalTokens === 0));
+  assert.equal(daily.from, daily.days[0].date);
+  assert.equal(daily.to, today.date);
+
+  // 跨天：手工塞一条昨天的明细
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  bridge.ledger.turns.push({ t: y.getTime(), key: 'p100', input: 100, output: 50, cacheRead: 0, cost: 1.5 });
+  const daily2 = bridge.ledger.daily({ days: 7 });
+  assert.equal(daily2.days[5].input, 100);
+  assert.equal(daily2.days[5].totalTokens, 150);
+  assert.equal(daily2.days[5].cost, 1.5);
+  assert.equal(daily2.days[5].requests, 1);
+  void tmp;
+});
+
 // ── 内部 HTTP：工具回调端点 ─────────────────────────────────────────────────
 
 test('内部 HTTP：控制面免鉴权（未带令牌仍 200）', async () => {

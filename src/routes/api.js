@@ -752,6 +752,15 @@ export const apiRoutes = [
   },
   {
     method: 'GET',
+    path: '/api/tokens/daily',
+    handler: async (bridge, req, res, url, sendJson) => {
+      const days = clampInt(Number(url.searchParams.get('days')) || 7, 1, 180);
+      sendJson(200, bridge.ledger.daily({ days }));
+      return;
+    },
+  },
+  {
+    method: 'GET',
     path: '/api/persona',
     handler: async (bridge, req, res, url, sendJson) => {
       const { file, content } = bridge._readPersonaFile();

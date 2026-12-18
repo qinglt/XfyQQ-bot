@@ -190,6 +190,29 @@ await test('/status 含 simulation 指示', async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+await test('/api/tokens/daily：按天汇总最近 N 天', async () => {
+  const { bridge, tmp } = makeBridge();
+  await bridge._startInternalHttp();
+  bridge.ledger.add('g100', { input: 10, output: 5, cacheRead: 2 });
+  const r = await call(bridge, '/api/tokens/daily?days=7');
+  assert.equal(r.status, 200);
+  assert.equal(r.data.ok, true);
+  assert.equal(r.data.days.length, 7);
+  const today = r.data.days[6];
+  assert.equal(today.input, 10);
+  assert.equal(today.cacheRead, 2);
+  assert.equal(today.output, 5);
+  assert.equal(today.totalTokens, 15);
+  assert.equal(today.requests, 1);
+  assert.ok(Array.isArray(r.data.days) && r.data.from === r.data.days[0].date);
+  // days 越界被夹紧到 [1, 180]
+  const clipped = await call(bridge, '/api/tokens/daily?days=999');
+  assert.equal(clipped.data.days.length, 180);
+  bridge.internalServer.closeAllConnections?.();
+  await new Promise((resolve) => bridge.internalServer.close(resolve));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
 await test('/api/admin：读写 admin.users 并即时生效，拒绝会话 ID 且保留 admin.sessions', async () => {
   const { bridge, tmp } = makeBridge({ admin: { sessions: ['g999'], users: ['100'] } });
   await bridge._startInternalHttp();

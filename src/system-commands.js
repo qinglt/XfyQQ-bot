@@ -226,20 +226,28 @@ export function formatHelpReply() {
     '/sid - 查看当前会话 ID（配置白名单 / 管理员用）',
     '/stats - 查看本会话 Token 用量统计（管理员）',
     '/zt - 查看服务器状态（管理员）',
-    '/op <QQ号或OpenID> [...] - 添加管理员（仅用户，不支持群/会话）（管理员）',
-    '/deop <QQ号或OpenID> [...] - 移除管理员（仅用户，不支持群/会话）（管理员）',
+    '/op <QQ号或OpenID> [...] - 添加管理员（管理员）',
+    '/deop <QQ号或OpenID> [...] - 移除管理员（管理员）',
     '/help - 显示本帮助',
   ].join('\n');
+}
+
+/** 会话 ID 展示：过长时保留前 13 位 + 末 4 位，中间用省略号（短 ID 原样）。 */
+export function formatSessionKeyForDisplay(key, max = 16) {
+  const s = String(key ?? '');
+  if (s.length <= max) return s;
+  const head = Math.max(1, 10);
+  return `${s.slice(0, head)}……`;
 }
 
 /**
  * /stats 回复：当前会话累计用量 + 今日用量。
  * 金额与 token 口径与账本一致：input=未命中缓存的输入，cacheRead=缓存命中输入，output=输出。
  */
-export function formatSessionStats({ key, ledger, now = Date.now(), model = null } = {}) {
+export function formatSessionStats({ key, ledger, now = Date.now() } = {}) {
   const symbol = ledger?.priceTable?.symbol ?? '¥';
   const session = ledger?.bySession?.[key];
-  const title = `本会话 Token 用量统计（${key}）${model ? ` · ${model}` : ''}`;
+  const title = `本会话 Token 用量统计（${formatSessionKeyForDisplay(key)}）`;
   if (!session || !session.requests) {
     return `${title}\n暂无调用记录`;
   }
@@ -402,27 +410,21 @@ export function collectServerStatus({
 
 /** /zt 回复：服务器状态文本。 */
 export function formatServerStatus(info = {}) {
-  const lines = ['服务器状态'];
-  const uptimeLine = `运行时间：进程 ${formatDuration((info.processUptimeSec ?? 0) * 1000)} · 系统 ${formatDuration((info.systemUptimeSec ?? 0) * 1000)}`;
-  lines.push(uptimeLine);
-  lines.push(`主机：${info.hostname || '未知'} · ${info.platform || '?'}/${info.arch || '?'} · Node ${info.nodeVersion || '?'}`);
+  const lines = [];
+  lines.push(`开机时长：${formatDuration((info.systemUptimeSec ?? 0) * 1000)}`);
+  lines.push(`运行时长：${formatDuration((info.processUptimeSec ?? 0) * 1000)}`);
+  lines.push(`主机：${info.hostname || '未知'} · ${info.platform || '?'}/${info.arch || '?'}`);
   if (info.platform !== 'win32') {
     const load = Array.isArray(info.loadavg) ? info.loadavg : [0, 0, 0];
     lines.push(`CPU：${info.cpuCount || '?'} 核 · 负载 ${Number(load[0] || 0).toFixed(2)} / ${Number(load[1] || 0).toFixed(2)} / ${Number(load[2] || 0).toFixed(2)}`);
   }
   const memPct = info.totalMem > 0 ? Math.round((info.usedMem / info.totalMem) * 100) : 0;
-  lines.push(`内存：系统 ${formatSize(info.usedMem)} / ${formatSize(info.totalMem)}（${memPct}%）· 进程 ${formatSize(info.rss)}（堆 ${formatSize(info.heapUsed)}）`);
+  lines.push(`内存：${formatSize(info.usedMem)} / ${formatSize(info.totalMem)}（${memPct}%）`);
   if (info.disk) {
-    lines.push(`磁盘：已用 ${formatSize(info.disk.used)} / ${formatSize(info.disk.total)}（${info.disk.pct}%）`);
+    lines.push(`磁盘：${formatSize(info.disk.used)} / ${formatSize(info.disk.total)}（${info.disk.pct}%）`);
   }
   if (Number.isFinite(info.temperatureC)) {
     lines.push(`温度：${info.temperatureC.toFixed(1)}°C`);
-  }
-  const connLabel = info.connected ? '已连接' : `未连接（${info.connectionState || 'unknown'}）`;
-  const qq = info.myQQId ? ` · 机器人 ${info.myQQId}` : '';
-  lines.push(`QQ：${info.provider || 'onebot'} ${connLabel}${qq}`);
-  if (info.modelName || info.modelProvider) {
-    lines.push(`模型：${[info.modelProvider, info.modelName].filter(Boolean).join(' / ')}`);
   }
   lines.push(`会话：${info.sessions} 个（运行中 ${info.busy}）`);
   return lines.join('\n');

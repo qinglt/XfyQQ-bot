@@ -945,6 +945,42 @@ pre.mem {
       </div>
 
       <div class="block">
+        <header>按天统计
+          <span style="display:flex;gap:6px;align-items:center">
+            <template x-for="n in [7, 14, 30]" :key="n">
+              <button class="btn mini" :class="{ primary: dailyDays === n }" @click="setDailyDays(n)" x-text="n + ' 天'"></button>
+            </template>
+          </span>
+        </header>
+        <div class="body" x-show="!hasDailyUsage()"><div class="empty">所选区间内无用量</div></div>
+        <table x-show="hasDailyUsage()">
+          <thead><tr><th>日期</th><th>输入（未命中）</th><th>缓存命中</th><th>输出</th><th>Token 合计</th><th>花费</th><th>请求</th></tr></thead>
+          <tbody>
+            <template x-for="d in dailyRows()" :key="d.date">
+              <tr>
+                <td class="mono" x-text="d.date === todayKey() ? d.date + ' · 今天' : d.date"></td>
+                <td class="mono" x-text="fmtTokens(d.input)"></td>
+                <td class="mono" x-text="fmtTokens(d.cacheRead)"></td>
+                <td class="mono" x-text="fmtTokens(d.output)"></td>
+                <td class="mono" x-text="fmtTokens(d.totalTokens)"></td>
+                <td class="mono" x-text="'¥' + num(d.cost || 0)"></td>
+                <td class="mono" x-text="d.requests"></td>
+              </tr>
+            </template>
+            <tr>
+              <td style="font-weight:600">合计</td>
+              <td class="mono" x-text="fmtTokens(dailyTotals().input)"></td>
+              <td class="mono" x-text="fmtTokens(dailyTotals().cacheRead)"></td>
+              <td class="mono" x-text="fmtTokens(dailyTotals().output)"></td>
+              <td class="mono" x-text="fmtTokens(dailyTotals().totalTokens)"></td>
+              <td class="mono" x-text="'¥' + num(dailyTotals().cost)"></td>
+              <td class="mono" x-text="dailyTotals().requests"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="block">
         <header>按会话</header>
         <div class="body" x-show="!(usage.conversations || []).length"><div class="empty">暂无用量</div></div>
         <table x-show="(usage.conversations || []).length">
@@ -1454,6 +1490,7 @@ function app() {
       { id: 'apipool', no: '09', label: 'API 面板', icon: ico('<path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 5l-2 14"/>') },
     ],
     features: { v1: { enabled: false, mode: 'off' }, v2: { enabled: false, mode: 'off' } }, status: {}, model: {}, runtime: {}, usage: {}, series: {},
+    daily: {}, dailyDays: 7,
     apiPool: { rules: [], logs: [], editing: false, form: blankApiRule(), testResult: '', msg: '' },
     memoryRecords: [], memoryFilter: '',
     personaText: '', personaFile: '', personaList: [], personaBaseline: '', switchingPersona: false,
@@ -1575,8 +1612,22 @@ function app() {
       this.runtimeForm.historySummarize = this.runtime.historySummarize;
     },
     async loadUsage() {
-      const [u, s] = await Promise.all([this.api('/api/tokens/summary'), this.api('/api/tokens/series?hours=24&buckets=48')]);
-      this.usage = u; this.series = s;
+      const days = Number(this.dailyDays) || 7;
+      const [u, s, d] = await Promise.all([
+        this.api('/api/tokens/summary'),
+        this.api('/api/tokens/series?hours=24&buckets=48'),
+        this.api('/api/tokens/daily?days=' + days),
+      ]);
+      this.usage = u; this.series = s; this.daily = d;
+    },
+    async setDailyDays(n) {
+      if (this.dailyDays === n) return;
+      this.dailyDays = n;
+      try {
+        this.daily = await this.api('/api/tokens/daily?days=' + n);
+      } catch (e) {
+        toast(e.message, true);
+      }
     },
     async loadMemory() {
       const q = this.memoryFilter.trim() ? ('?session=' + encodeURIComponent(this.memoryFilter.trim())) : '';
@@ -1996,6 +2047,29 @@ function app() {
       return String(n);
     },
     num(v) { const n = Number(v) || 0; return n >= 100 ? n.toFixed(0) : n.toFixed(2); },
+    // 按天统计：最新日期在前；合计按所选区间全部日期累加
+    dailyRows() {
+      return (this.daily?.days || []).slice().reverse();
+    },
+    dailyTotals() {
+      const out = { input: 0, cacheRead: 0, output: 0, totalTokens: 0, cost: 0, requests: 0 };
+      for (const d of this.daily?.days || []) {
+        out.input += Number(d.input) || 0;
+        out.cacheRead += Number(d.cacheRead) || 0;
+        out.output += Number(d.output) || 0;
+        out.totalTokens += Number(d.totalTokens) || 0;
+        out.cost += Number(d.cost) || 0;
+        out.requests += Number(d.requests) || 0;
+      }
+      return out;
+    },
+    hasDailyUsage() {
+      return (this.daily?.days || []).some((d) => (Number(d.requests) || 0) > 0);
+    },
+    todayKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    },
     tierLabel() {
       if (this.usage.nowTier === 'peak') return '高峰 ×2';
       if (this.usage.nowTier === 'off') return '空闲时段';

@@ -339,6 +339,16 @@ await test('唤醒回合模型接口报错（402）：把错误摘要发到会�
   assert.equal(notices().length, 2, '不同错误应能发出新的报错');
   assert.equal(notices()[1], 'Request timed out.', '非 JSON 错误应原样发出');
 
+  // stopReason=aborted（回合超时/手动中止）不是模型接口报错：不外发
+  sent.length = 0;
+  bridge.socialV2.pushIncoming('g200', { sender: '张三', userId: '100', text: '再来一句', atMe: true });
+  bridge.sessionManager.get = async () => ({
+    prompt: async () => ({ text: '', errorMessage: 'This operation was aborted', stopReason: 'aborted' }),
+    listeners: {},
+  });
+  await bridge._runWakeTurn('g200', 'atMention');
+  assert.equal(sent.length, 0, 'aborted 中止不应把报错发到会话');
+
   if (bridge.internalServer) await new Promise((resolve) => bridge.internalServer.close(resolve));
   fs.rmSync(tmp, { recursive: true, force: true });
 });

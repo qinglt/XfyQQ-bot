@@ -2027,10 +2027,12 @@ export class Bridge {
       }
       // turn 结束：防呆判定（出错回合不算空醒——不是模型不想动，是没跑成）
       if (errorMessage) {
-        this._v2Log(key, `唤醒回合出错: ${errorMessage}`);
+        // 回合超时/手动中止（stopReason=aborted）不是模型接口报错，不外发到会话。
+        const aborted = turn.stopReason === 'aborted';
+        this._v2Log(key, aborted ? `唤醒回合被中止（不外发）: ${errorMessage}` : `唤醒回合出错: ${errorMessage}`);
         // 用户在等回复（有未读或被 @/私聊）时，把接口报错发出去，别让机器人凭空装死。
         // 巡逻唤醒（无未读、非 @）失败只写日志，避免无人触发时往群里刷报错。
-        if (hadUnread > 0 || hasAtMe) await this._notifyModelError(key, errorMessage);
+        if (!aborted && (hadUnread > 0 || hasAtMe)) await this._notifyModelError(key, errorMessage);
         // Retry transient transport failure once per batch, only before QQ delivery.
         const state = this.socialV2.get(key);
         if (hadUnread > 0 && !this._hasRealSend(key)
@@ -2422,11 +2424,14 @@ export class Bridge {
 
     // New messages remain in the same serial queue, carrying their full text and images.
     try {
-      const { text: reply, errorMessage } = await agent.prompt(text, visionImages);
+      const { text: reply, errorMessage, stopReason } = await agent.prompt(text, visionImages);
       await this._runtimeFor(key).answerQueue;
       if (errorMessage) {
         console.error(`[bridge] ${key} 模型错误: ${errorMessage}`);
-        this._sendToQQSafe(message, this._formatModelError(errorMessage) || '（模型这次没答上来，稍后再试试）');
+        // 回合超时/手动中止（stopReason=aborted）不是模型接口报错，不外发到会话。
+        if (stopReason !== 'aborted') {
+          this._sendToQQSafe(message, this._formatModelError(errorMessage) || '（模型这次没答上来，稍后再试试）');
+        }
         return;
       }
       // 模型没有用发送工具 → 自动转发最终回复（即时首答已发过则不重复）

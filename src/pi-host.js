@@ -517,7 +517,7 @@ export class SessionAgent {
    * 投递一轮对话；解析为最终 assistant 文本。
    * @param {string} text
    * @param {Array<{data: string, mimeType: string}>} [images]
-   * @returns {Promise<{text: string, errorMessage?: string}>}
+   * @returns {Promise<{text: string, errorMessage?: string, stopReason?: string}>}
    */
   async prompt(text, images) {
     if (this._trimPromise) await this._trimPromise;
@@ -550,7 +550,7 @@ export class SessionAgent {
     }
     const last = this.agent.state.messages[this.agent.state.messages.length - 1];
     const text2 = assistantText(last);
-    return { text: text2, errorMessage: last?.errorMessage };
+    return { text: text2, errorMessage: last?.errorMessage, stopReason: last?.stopReason };
   }
 
   /**

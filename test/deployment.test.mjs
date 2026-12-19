@@ -147,8 +147,10 @@ await test('/api/socialv2/schedule：GET 默认值 + POST 运行态生效', asyn
     body: { proactiveMinMs: 10 * 60 * 1000, maxWakePerMinute: 3 },
   });
   assert.equal(p.data.ok, true);
-  // 运行态：scheduler 的 proactiveConfig 引用 config.socialV2
+  // 运行态：scheduler 的 proactiveConfig 必须跟随新的 config.socialV2（对象是整替换，不能留旧引用）
   assert.equal(bridge.config.socialV2.proactiveMinMs, 10 * 60 * 1000);
+  assert.equal(bridge.wakeScheduler.proactiveConfig.proactiveMinMs, 10 * 60 * 1000);
+  assert.equal(bridge.wakeScheduler.proactiveConfig, bridge.config.socialV2);
   assert.equal(bridge.socialV2.limits.maxWakePerMinute, 3);
   // config.json 落盘
   const raw = JSON.parse(fs.readFileSync(path.join(tmp, 'config.json'), 'utf8'));

@@ -202,6 +202,13 @@ test('isProcessNarration：过程旁白/执行汇报命中，正常聊天与括�
   assert.equal(isProcessNarration('（沉默观察中）'), true);
   assert.equal(isProcessNarration('已回复，等待接话。'), true);
   assert.equal(isProcessNarration('没人接话，安静收尾。'), true);
+  // 巡逻/定时无新消息时的待机播报（线上两次泄漏）
+  assert.equal(isProcessNarration('没有新消息，于是悄悄设好了唤醒条件。'), true, '无新消息+设好唤醒条件命中');
+  assert.equal(isProcessNarration('没有新消息，安静下来了。'), true, '无新消息+安静下来命中');
+  assert.equal(isProcessNarration('群里没有新消息，先待着。'), true, '带群名前缀的待机播报命中');
+  assert.equal(isProcessNarration('暂时无新消息，安静待命。'), true, '无新消息变体命中');
+  assert.equal(isProcessNarration('已设好唤醒条件。'), true, '设好唤醒条件命中');
+  assert.equal(isProcessNarration('继续观察。'), true, '继续观察命中');
   // 私聊收尾泄漏：发完后输出「已经回好了：<摘要>」
   assert.equal(isProcessNarration('已经回好了：它自称是大肥鱼，一条住在 QQ 里的小鲸鱼，顺带还提了句前两天被晾着的事。'), true, '回好后的摘要汇报命中');
   assert.equal(isProcessNarration('已经回好了。'), true, '简短回好汇报命中');

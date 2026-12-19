@@ -515,6 +515,8 @@ export const apiRoutes = [
         bridge._writeConfigFile(configPath, raw);
         // 提交运行态
         bridge.config.socialV2 = { ...(bridge.config.socialV2 ?? {}), ...candidate, limits: { ...(bridge.config.socialV2?.limits ?? {}), ...limitCandidate } };
+        // 调度器持有 proactiveConfig 引用：上面是整对象替换，必须同步，否则巡逻间隔改动不生效
+        if (bridge.wakeScheduler) bridge.wakeScheduler.proactiveConfig = bridge.config.socialV2;
         for (const [k, v] of Object.entries(limitCandidate)) L[k] = v;
         for (const key of bridge.socialV2.keys()) {
           if (candidate.batchWindowMs !== undefined) bridge.socialV2.get(key).wakeConfig.batchWindowMs = candidate.batchWindowMs;

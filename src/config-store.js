@@ -229,7 +229,10 @@ function formatValue(value, indent) {
 function lineIndentAt(text, offset) {
   const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
   const prefix = text.slice(lineStart, offset);
-  return /^[ \t]*$/.test(prefix) ? prefix : '';
+  // 取所在行开头的缩进（而不是要求整段前缀都是空白）：
+  // `"users": [` 这类值紧跟键名在行中时，前缀含键名，旧逻辑返回 '' 导致数组元素顶格。
+  const match = /^[ \t]*/.exec(prefix);
+  return match ? match[0] : '';
 }
 
 /**

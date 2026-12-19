@@ -85,6 +85,17 @@ await test('patchJsoncText：修改嵌套字段与新增键时保留注释', () 
   assert.ok(patched.includes('"consoleToken": "tok"'));
 });
 
+await test('patchJsoncText：替换行内数组值时保持缩进（不顶格）', () => {
+  const src = '{\n  "admin": {\n    "sessions": [],\n    "users": [\n      "old"\n    ]\n  }\n}';
+  const before = parseJsonc(src);
+  const after = structuredClone(before);
+  after.admin.users = ['a', 'b'];
+  const patched = patchJsoncText(src, before, after);
+  assert.ok(patched, '应能生成补丁文本');
+  assert.deepEqual(parseJsonc(patched), after);
+  assert.ok(patched.includes('    "users": [\n      "a",\n      "b"\n    ]'), `缩进应保持:\n${patched}`);
+});
+
 await test('patchJsoncText：删除键 / 非法原文时安全退回', () => {
   const before = parseJsonc(COMMENTED_CONFIG);
   const after = structuredClone(before);
